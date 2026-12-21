@@ -481,9 +481,6 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
-                        masterMidiCcLearned = masterMidiCc
-                midiLearnMasterActive = midiLearnMaster
-                masterVolModeCurrent = masterVolMode
                 masterVolume = masterVolume,
                 onMasterVolumeChange = { vol ->
                             masterVolume = vol
