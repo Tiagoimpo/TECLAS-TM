@@ -4,6 +4,8 @@ project("teclastm")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+find_package(oboe REQUIRED CONFIG)
+
 add_library(
     teclastm
     SHARED
@@ -24,6 +26,7 @@ target_include_directories(
 
 target_link_libraries(
     teclastm
+    oboe::oboe
     ${log-lib}
     android
 )

@@ -1,30 +1,264 @@
 #include <jni.h>
 #include <android/log.h>
+#include <oboe/Oboe.h>
+#include <atomic>
+#include <mutex>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+
+#define TSF_IMPLEMENTATION
+#include "third_party/tsf.h"
 
 #define LOG_TAG "TECLAS_TM_ENGINE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace {
+
+constexpr int MAX_LAYERS = 4;
+
+struct LayerSlot {
+    std::mutex mtx;
+    tsf* font = nullptr;
+    int presetIndex = 0;
+    std::atomic<float> volume{0.8f};
+    std::atomic<bool> enabled{true};
+    std::atomic<bool> sustain{false};
+};
+
+class TeclasAudioEngine : public oboe::AudioStreamDataCallback {
+public:
+    bool start() {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        if (stream_) return true;
+
+        oboe::AudioStreamBuilder builder;
+        builder.setDirection(oboe::Direction::Output)
+               ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+               ->setSharingMode(oboe::SharingMode::Exclusive)
+               ->setFormat(oboe::AudioFormat::Float)
+               ->setChannelCount(oboe::ChannelCount::Stereo)
+               ->setSampleRate(48000)
+               ->setDataCallback(this);
+
+        oboe::Result result = builder.openStream(stream_);
+        if (result != oboe::Result::OK || !stream_) {
+            LOGE("Falha ao abrir Oboe: %s", oboe::convertToText(result));
+            return false;
+        }
+
+        sampleRate_ = stream_->getSampleRate() > 0 ? stream_->getSampleRate() : 48000;
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].font) {
+                tsf_set_output(layers_[i].font, TSF_STEREO_INTERLEAVED, sampleRate_, 0.0f);
+            }
+        }
+
+        result = stream_->requestStart();
+        if (result != oboe::Result::OK) {
+            LOGE("Falha ao iniciar Oboe: %s", oboe::convertToText(result));
+            stream_->close();
+            stream_.reset();
+            return false;
+        }
+        LOGI("Oboe iniciado (sr=%d)", sampleRate_);
+        return true;
+    }
+
+    bool loadSoundFont(int layer, const char* path, int presetIndex) {
+        if (layer < 0 || layer >= MAX_LAYERS || !path) return false;
+        tsf* loaded = tsf_load_filename(path);
+        if (!loaded) {
+            LOGE("Falha ao carregar SF2 na camada %d: %s", layer, path);
+            return false;
+        }
+        tsf_set_output(loaded, TSF_STEREO_INTERLEAVED, sampleRate_, 0.0f);
+        int count = tsf_get_presetcount(loaded);
+        int safePreset = (count > 0) ? std::clamp(presetIndex, 0, count - 1) : 0;
+
+        tsf* old = nullptr;
+        {
+            std::lock_guard<std::mutex> l(layers_[layer].mtx);
+            old = layers_[layer].font;
+            layers_[layer].font = loaded;
+            layers_[layer].presetIndex = safePreset;
+        }
+        if (old) tsf_close(old);
+        LOGI("SF2 carregado camada %d preset %d (total %d)", layer, safePreset, count);
+        return true;
+    }
+
+    void setLayerPreset(int layer, int presetIndex) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        std::lock_guard<std::mutex> l(layers_[layer].mtx);
+        if (!layers_[layer].font) return;
+        int count = tsf_get_presetcount(layers_[layer].font);
+        if (count > 0) {
+            layers_[layer].presetIndex = std::clamp(presetIndex, 0, count - 1);
+            tsf_note_off_all(layers_[layer].font);
+        }
+    }
+
+    void setLayerVolume(int layer, float vol01) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        layers_[layer].volume.store(std::clamp(vol01, 0.0f, 1.0f), std::memory_order_relaxed);
+    }
+
+    void setLayerEnabled(int layer, bool enabled) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        layers_[layer].enabled.store(enabled, std::memory_order_relaxed);
+    }
+
+    void setSustain(bool down) {
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            layers_[i].sustain.store(down, std::memory_order_relaxed);
+        }
+    }
+
+    void noteOn(int note, int velocity) {
+        float vel = std::clamp(velocity / 127.0f, 0.0f, 1.0f);
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].font) {
+                tsf_note_on(layers_[i].font, layers_[i].presetIndex, note, vel);
+            }
+        }
+    }
+
+    void noteOff(int note) {
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].font) {
+                tsf_note_off(layers_[i].font, layers_[i].presetIndex, note);
+            }
+        }
+    }
+
+    void allNotesOff() {
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].font) {
+                tsf_note_off_all(layers_[i].font);
+            }
+        }
+    }
+
+    oboe::DataCallbackResult onAudioReady(
+        oboe::AudioStream* /*audioStream*/,
+        void* audioData,
+        int32_t numFrames
+    ) override {
+        float* out = static_cast<float*>(audioData);
+        const int totalSamples = numFrames * 2;
+        std::fill(out, out + totalSamples, 0.0f);
+
+        if (scratch_.size() < static_cast<size_t>(totalSamples)) {
+            scratch_.resize(totalSamples);
+        }
+
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
+            float vol = layers_[i].volume.load(std::memory_order_relaxed);
+            if (vol <= 0.0001f) continue;
+
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (!layers_[i].font) continue;
+
+            std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
+            tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
+
+            for (int s = 0; s < totalSamples; ++s) {
+                out[s] += scratch_[s] * vol;
+            }
+        }
+
+        for (int s = 0; s < totalSamples; ++s) {
+            out[s] = std::tanh(out[s]);
+        }
+        return oboe::DataCallbackResult::Continue;
+    }
+
+private:
+    std::mutex streamMutex_;
+    std::shared_ptr<oboe::AudioStream> stream_;
+    int sampleRate_ = 48000;
+    LayerSlot layers_[MAX_LAYERS];
+    std::vector<float> scratch_;
+};
+
+TeclasAudioEngine gEngine;
+
+} // namespace
 
 extern "C" {
 
-JNIEXPORT void JNICALL
-Java_com_tiagomaia_teclastm_MainActivity_nativeInitEngine(JNIEnv* env, jobject thiz) {
-    (void)env;
-    (void)thiz;
-    LOGI("TECLAS-TM native engine initialized");
+JNIEXPORT jboolean JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeInitEngine(JNIEnv*, jobject) {
+    return gEngine.start() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeLoadSoundFont(
+    JNIEnv* env, jobject, jint layer, jstring path, jint presetIndex
+) {
+    if (!path) return JNI_FALSE;
+    const char* cPath = env->GetStringUTFChars(path, nullptr);
+    bool ok = gEngine.loadSoundFont(layer, cPath, presetIndex);
+    env->ReleaseStringUTFChars(path, cPath);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOn(JNIEnv* env, jobject thiz, jint note, jint velocity) {
-    (void)env;
-    (void)thiz;
-    LOGI("NoteOn: %d vel: %d", note, velocity);
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerPreset(
+    JNIEnv*, jobject, jint layer, jint presetIndex
+) {
+    gEngine.setLayerPreset(layer, presetIndex);
 }
 
 JNIEXPORT void JNICALL
-Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOff(JNIEnv* env, jobject thiz, jint note) {
-    (void)env;
-    (void)thiz;
-    LOGI("NoteOff: %d", note);
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerVolume(
+    JNIEnv*, jobject, jint layer, jfloat volume
+) {
+    gEngine.setLayerVolume(layer, volume);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerEnabled(
+    JNIEnv*, jobject, jint layer, jboolean enabled
+) {
+    gEngine.setLayerEnabled(layer, enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetSustain(
+    JNIEnv*, jobject, jboolean down
+) {
+    gEngine.setSustain(down == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOn(
+    JNIEnv*, jobject, jint note, jint velocity
+) {
+    gEngine.noteOn(note, velocity);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOff(
+    JNIEnv*, jobject, jint note
+) {
+    gEngine.noteOff(note);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeAllNotesOff(
+    JNIEnv*, jobject
+) {
+    gEngine.allNotesOff();
 }
 
 }
