@@ -358,11 +358,12 @@ private fun StageScreen(
                 onSelect = onSelectTheme
             )
             Text(
-                text = "Audio: OK",
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
-            )
+            text = audioStatus,
+            color = palette.textMuted,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false
+        )
             Spacer(modifier = Modifier.weight(1f))
             MiniBtn(
                 text = "PANIC",
@@ -373,7 +374,6 @@ private fun StageScreen(
         }
             }
 
-    
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -400,7 +400,7 @@ private fun StageScreen(
 
             TeclasPianoSection(
                 palette = palette,
-                onNoteOn = { note, vel -> onTestNote(note, true) },
+                onNoteOn = { note, _ -> onTestNote(note, true) },
                 onNoteOff = { note -> onTestNote(note, false) },
                 modifier = Modifier
                     .fillMaxWidth()
