@@ -191,7 +191,13 @@ class MainActivity : ComponentActivity() {
                             nativeSetLayerVolume(layer, vol)
                             mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
                         }
-                        120, 123 -> nativeAllNotesOff()
+                        120, 123 -> {
+                            nativeSetSustain(false)
+                            nativeAllNotesOff()
+                        }
+                        121 -> {
+                            nativeSetSustain(false)
+                        }
                     }
                 }
                 0xC0 -> {
@@ -832,6 +838,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeNoteOn(note: Int, velocity: Int)
     external fun nativeNoteOff(note: Int)
     external fun nativeAllNotesOff()
+    external fun nativeGetXRuns(): Int
     external fun nativeGetPresetCount(layer: Int): Int
     external fun nativeGetPresetName(layer: Int, index: Int): String
 
