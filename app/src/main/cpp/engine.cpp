@@ -42,6 +42,9 @@ public:
                ->setFormat(oboe::AudioFormat::Float)
                ->setChannelCount(oboe::ChannelCount::Stereo)
                ->setSampleRate(48000)
+                ->setUsage(oboe::Usage::Media)
+                ->setContentType(oboe::ContentType::Music)
+                ->setFramesPerCallback(256)
                ->setDataCallback(this);
 
         oboe::Result result = builder.openStream(stream_);
@@ -55,6 +58,9 @@ public:
                 ->setFormat(oboe::AudioFormat::Float)
                 ->setChannelCount(oboe::ChannelCount::Stereo)
                 ->setSampleRate(48000)
+                ->setUsage(oboe::Usage::Media)
+                ->setContentType(oboe::ContentType::Music)
+                ->setFramesPerCallback(256)
                 ->setDataCallback(this);
             result = fallback.openStream(stream_);
             if (result != oboe::Result::OK || !stream_) {
