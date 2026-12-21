@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -50,9 +49,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,13 +65,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,6 +111,28 @@ enum class KeyboardPreset(val label: String, val startNote: Int, val whiteKeys: 
     LOW_BASS("Bass C2", 24, 22)
 }
 
+enum class VelocityCurve(val label: String) {
+    SOFT("Suave"),
+    NORMAL("Normal"),
+    HARD("Firme")
+}
+
+enum class LatencyMode(val label: String) {
+    LOW_LATENCY("Baixa Latência"),
+    EXCLUSIVE("Exclusivo"),
+    BALANCED("Balanceado")
+}
+
+data class AudioMidiConfig(
+    val sampleRate: Int = 48000,
+    val bufferFrames: Int = 256,
+    val latencyMode: LatencyMode = LatencyMode.LOW_LATENCY,
+    val midiChannelFilter: Int = 0, // 0 = OMNI, 1..16 = canal específico
+    val transposeSemitones: Int = 0, // -12..+12
+    val velocityCurve: VelocityCurve = VelocityCurve.NORMAL,
+    val xrunsCount: Int = 0
+)
+
 class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -127,8 +146,19 @@ class MainActivity : ComponentActivity() {
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
     private val audioStatusState = mutableStateOf("Audio: iniciando")
     private val themeIdState = mutableStateOf(StageThemeId.NEON)
+    private val audioMidiConfigState = mutableStateOf(AudioMidiConfig())
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
+    }
+
+    private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
+        val v = (rawVel.coerceIn(1, 127) / 127.0)
+        val curved = when (curve) {
+            VelocityCurve.SOFT -> Math.pow(v, 0.72)
+            VelocityCurve.NORMAL -> v
+            VelocityCurve.HARD -> Math.pow(v, 1.38)
+        }
+        return (curved * 127.0).toInt().coerceIn(1, 127)
     }
 
     private val midiReceiver = object : MidiReceiver() {
@@ -136,13 +166,21 @@ class MainActivity : ComponentActivity() {
             if (count <= 0) return
             val status = msg[offset].toInt() and 0xFF
             val cmd = status and 0xF0
+            val channel = (status and 0x0F) + 1
+            val cfg = audioMidiConfigState.value
+            if (cfg.midiChannelFilter in 1..16 && channel != cfg.midiChannelFilter) return
+
             val d1 = if (offset + 1 < offset + count) (msg[offset + 1].toInt() and 0x7F) else 0
             val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
             when (cmd) {
                 0x90 -> {
-                    if (d2 == 0) nativeNoteOff(d1) else nativeNoteOn(d1, d2)
+                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    if (d2 == 0) nativeNoteOff(note) else nativeNoteOn(note, applyVelocityCurve(d2, cfg.velocityCurve))
                 }
-                0x80 -> nativeNoteOff(d1)
+                0x80 -> {
+                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    nativeNoteOff(note)
+                }
                 0xB0 -> {
                     when (d1) {
                         64 -> nativeSetSustain(d2 >= 64)
@@ -195,6 +233,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        audioMidiConfigState.value = AudioMidiConfig(
+            sampleRate = prefs.getInt("cfg_sr", 48000),
+            bufferFrames = prefs.getInt("cfg_buf", 256),
+            latencyMode = runCatching {
+                LatencyMode.valueOf(prefs.getString("cfg_lat", LatencyMode.LOW_LATENCY.name) ?: "")
+            }.getOrDefault(LatencyMode.LOW_LATENCY),
+            midiChannelFilter = prefs.getInt("cfg_midi_ch", 0),
+            transposeSemitones = prefs.getInt("cfg_transpose", 0),
+            velocityCurve = runCatching {
+                VelocityCurve.valueOf(prefs.getString("cfg_vel", VelocityCurve.NORMAL.name) ?: "")
+            }.getOrDefault(VelocityCurve.NORMAL),
+            xrunsCount = prefs.getInt("cfg_xruns", 0)
+        )
+
         repeat(4) { idx ->
             val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
             val vol = prefs.getFloat("l${idx}_vol", 0.85f)
@@ -224,7 +276,8 @@ class MainActivity : ComponentActivity() {
         val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
         engineReady = nativeInitEngine()
-        audioStatusState.value = if (engineReady) "Audio: OK" else "Audio: ERRO"
+        val cfg = audioMidiConfigState.value
+        audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
             nativeSetLayerEnabled(state.index, state.enabled)
             nativeSetLayerVolume(state.index, state.volume)
@@ -241,6 +294,7 @@ class MainActivity : ComponentActivity() {
             var libraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
+            var showAudioMidiSheet by remember { mutableStateOf(false) }
             var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
             var keyboardPreset by remember {
                 val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
@@ -296,50 +350,70 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (showAudioMidiSheet) {
+                        AudioMidiConfigSheet(
+                            config = audioMidiConfigState.value,
+                            midiStatus = midiStatusState.value,
+                            palette = palette,
+                            onSave = { updated ->
+                                audioMidiConfigState.value = updated
+                                prefs.edit()
+                                    .putInt("cfg_sr", updated.sampleRate)
+                                    .putInt("cfg_buf", updated.bufferFrames)
+                                    .putString("cfg_lat", updated.latencyMode.name)
+                                    .putInt("cfg_midi_ch", updated.midiChannelFilter)
+                                    .putInt("cfg_transpose", updated.transposeSemitones)
+                                    .putString("cfg_vel", updated.velocityCurve.name)
+                                    .putInt("cfg_xruns", updated.xrunsCount)
+                                    .apply()
+                                audioStatusState.value = if (engineReady) {
+                                    "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
+                                } else {
+                                    "Audio: ERRO"
+                                }
+                            },
+                            onRescanMidi = { refreshMidiDevices() },
+                            onPanicMidi = { nativeAllNotesOff() },
+                            onClose = { showAudioMidiSheet = false }
+                        )
+                    }
+
                     if (showLibrarySheet) {
-                        Dialog(onDismissRequest = { showLibrarySheet = false }) {
-                            Surface(
-                                color = palette.surface,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 520.dp)
-                            ) {
-                                SoundFontLibrarySheet(
-                                    items = libraryItems,
-                                    selectedId = selectedLibraryId,
-                                    onScanDownloads = {
-                                        scope.launch {
-                                            runCatching { sfLibrary.scanDownloadsSf2() }
-                                            refreshLibrary()
-                                        }
-                                    },
-                                    onPickFile = {
-                                        showLibrarySheet = false
-                                        pickSf2Launcher.launch(arrayOf("*/*"))
-                                    },
-                                    onToggleFavorite = { entry ->
-                                        scope.launch {
-                                            runCatching { sfLibrary.toggleFavorite(entry.id) }
-                                            refreshLibrary()
-                                        }
-                                    },
-                                    onSelect = { entry ->
-                                        selectedLibraryId = entry.id
-                                    },
-                                    onLoadAndReturn = { entry ->
-                                        selectedLibraryId = entry.id
-                                        val targetLayer = selectedLayerState.intValue
-                                        scope.launch {
-                                            runCatching { sfLibrary.markUsed(entry.id) }
-                                            loadSf2IntoLayer(targetLayer, entry.filePath, 0)
-                                            refreshLibrary()
-                                        }
-                                        showLibrarySheet = false
-                                    },
-                                    onClose = { showLibrarySheet = false }
-                                )
-                            }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            SoundFontLibrarySheet(
+                                items = libraryItems,
+                                selectedId = selectedLibraryId,
+                                onScanDownloads = {
+                                    scope.launch {
+                                        runCatching { sfLibrary.scanDownloadsSf2() }
+                                        refreshLibrary()
+                                    }
+                                },
+                                onPickFile = {
+                                    showLibrarySheet = false
+                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                },
+                                onToggleFavorite = { entry ->
+                                    scope.launch {
+                                        runCatching { sfLibrary.toggleFavorite(entry.id) }
+                                        refreshLibrary()
+                                    }
+                                },
+                                onSelect = { entry ->
+                                    selectedLibraryId = entry.id
+                                },
+                                onLoadAndReturn = { entry ->
+                                    selectedLibraryId = entry.id
+                                    val targetLayer = selectedLayerState.intValue
+                                    scope.launch {
+                                        runCatching { sfLibrary.markUsed(entry.id) }
+                                        loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                        refreshLibrary()
+                                    }
+                                    showLibrarySheet = false
+                                },
+                                onClose = { showLibrarySheet = false }
+                            )
                         }
                     }
 
@@ -404,6 +478,7 @@ class MainActivity : ComponentActivity() {
                             refreshLibrary()
                             showLibrarySheet = true
                         },
+                        onOpenAudioMidi = { showAudioMidiSheet = true },
                         onSelectLayer = { selectedLayerState.intValue = it },
                         onToggleLayer = { idx, enabled ->
                             nativeSetLayerEnabled(idx, enabled)
@@ -454,6 +529,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onPanic = { nativeAllNotesOff() },
                         onTestNote = { note, down ->
+                            val cfg = audioMidiConfigState.value
+                            val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
                                 if (splitMode) {
                                     val splitNote = keyboardPreset.startNote + 14
@@ -465,9 +542,9 @@ class MainActivity : ComponentActivity() {
                                         nativeSetLayerEnabled(1, true)
                                     }
                                 }
-                                nativeNoteOn(note, 100)
+                                nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
                             } else {
-                                nativeNoteOff(note)
+                                nativeNoteOff(transposed)
                                 if (splitMode) {
                                     nativeSetLayerEnabled(0, layersState.getOrNull(0)?.enabled ?: true)
                                     nativeSetLayerEnabled(1, layersState.getOrNull(1)?.enabled ?: true)
@@ -475,6 +552,167 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AudioMidiConfigSheet(
+        config: AudioMidiConfig,
+        midiStatus: String,
+        palette: StagePalette,
+        onSave: (AudioMidiConfig) -> Unit,
+        onRescanMidi: () -> Unit,
+        onPanicMidi: () -> Unit,
+        onClose: () -> Unit
+    ) {
+        var draft by remember(config) { mutableStateOf(config) }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.bg.copy(alpha = 0.98f))
+                .navigationBarsPadding()
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "CONFIGURAÇÃO ÁUDIO & MIDI PRO",
+                        color = palette.accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                    TextButton(onClick = onClose) {
+                        Text("FECHAR", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // ÁUDIO
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("MOTOR DE ÁUDIO (OBOE / DSP)", color = palette.accentSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(44100, 48000).forEach { sr ->
+                            MiniBtn(
+                                text = "${sr / 1000} kHz",
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(sampleRate = sr) }
+                        }
+                        listOf(128, 256, 512).forEach { buf ->
+                            MiniBtn(
+                                text = "$buf buf",
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(bufferFrames = buf) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LatencyMode.entries.forEach { mode ->
+                            val active = draft.latencyMode == mode
+                            MiniBtn(
+                                text = if (active) "✓ ${mode.label}" else mode.label,
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(latencyMode = mode) }
+                        }
+                    }
+                    Text(
+                        text = "XRuns/Underruns: ${draft.xrunsCount} • Perfil: ${draft.sampleRate} Hz / ${draft.bufferFrames} frames",
+                        color = palette.textMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+
+                // MIDI
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("CONTROLADOR MIDI & PALCO", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(midiStatus, color = palette.textPrimary, fontSize = 12.sp)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Canal:", color = palette.textMuted, fontSize = 12.sp)
+                        MiniBtn(
+                            text = if (draft.midiChannelFilter == 0) "✓ OMNI" else "OMNI",
+                            palette = palette,
+                            enabled = true
+                        ) { draft = draft.copy(midiChannelFilter = 0) }
+                        MiniBtn("-", palette, true) {
+                            val next = if (draft.midiChannelFilter <= 1) 0 else draft.midiChannelFilter - 1
+                            draft = draft.copy(midiChannelFilter = next)
+                        }
+                        Text(
+                            text = if (draft.midiChannelFilter == 0) "OMNI" else "CH ${draft.midiChannelFilter}",
+                            color = palette.accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        MiniBtn("+", palette, true) {
+                            val next = (draft.midiChannelFilter + 1).coerceAtMost(16)
+                            draft = draft.copy(midiChannelFilter = next)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Transposição:", color = palette.textMuted, fontSize = 12.sp)
+                        MiniBtn("-1", palette, true) {
+                            draft = draft.copy(transposeSemitones = (draft.transposeSemitones - 1).coerceIn(-12, 12))
+                        }
+                        Text("${draft.transposeSemitones} st", color = palette.textPrimary, fontFamily = FontFamily.Monospace)
+                        MiniBtn("+1", palette, true) {
+                            draft = draft.copy(transposeSemitones = (draft.transposeSemitones + 1).coerceIn(-12, 12))
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Velocidade:", color = palette.textMuted, fontSize = 12.sp)
+                        VelocityCurve.entries.forEach { curve ->
+                            val active = draft.velocityCurve == curve
+                            MiniBtn(if (active) "✓ ${curve.label}" else curve.label, palette, true) {
+                                draft = draft.copy(velocityCurve = curve)
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onRescanMidi) { Text("Reescanear USB/OTG") }
+                        OutlinedButton(onClick = onPanicMidi) { Text("MIDI Panic") }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onClose) { Text("Cancelar") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        onSave(draft)
+                        onClose()
+                    }) { Text("Aplicar & Salvar") }
                 }
             }
         }
@@ -626,6 +864,7 @@ private fun StageScreen(
     showKnobsRack: Boolean,
     onToggleKnobsRack: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenAudioMidi: () -> Unit,
     onSelectLayer: (Int) -> Unit,
     onToggleLayer: (Int, Boolean) -> Unit,
     onVolumeChange: (Int, Float) -> Unit,
@@ -652,6 +891,7 @@ private fun StageScreen(
         ) {
             ThemeExpandButton(current = palette.id, palette = palette, onSelect = onSelectTheme)
             MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
+            MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
             KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
             MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
             MiniBtn(if (showKnobsRack) "KNOBS" else "FADERS", palette, true, onToggleKnobsRack)
@@ -703,7 +943,8 @@ private fun StageScreen(
                 .fillMaxWidth()
                 .weight(if (showKnobsRack) 0.44f else 0.52f),
             startMidiNote = keyboardPreset.startNote,
-            whiteKeyCount = keyboardPreset.whiteKeys
+            whiteKeyCount = keyboardPreset.whiteKeys,
+            splitEnabled = splitMode
         )
 
         Text(
