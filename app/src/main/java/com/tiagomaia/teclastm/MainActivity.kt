@@ -1,5 +1,4 @@
 package com.tiagomaia.teclastm
-
 import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
@@ -41,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
-
 data class LayerUiState(
     val index: Int,
     val enabled: Boolean = true,
@@ -51,28 +49,22 @@ data class LayerUiState(
     val presetName: String = "Sem SF2",
     val sf2Path: String? = null
 )
-
 class MainActivity : ComponentActivity() {
-
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var midiManager: MidiManager? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
-
     private var engineReady = false
     private var pendingPickLayer = 0
-
     private val layersState = mutableStateListOf<LayerUiState>()
     private val selectedLayerState = mutableIntStateOf(0)
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
     private val audioStatusState = mutableStateOf("Audio: iniciando")
     private val themeIdState = mutableStateOf(StageThemeId.NEON)
-
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
     }
-
     private val midiReceiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
             if (count <= 0) return
@@ -80,7 +72,6 @@ class MainActivity : ComponentActivity() {
             val cmd = status and 0xF0
             val d1 = if (offset + 1 < offset + count) (msg[offset + 1].toInt() and 0x7F) else 0
             val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
-
             when (cmd) {
                 0x90 -> {
                     if (d2 == 0) nativeNoteOff(d1) else nativeNoteOn(d1, d2)
@@ -105,17 +96,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
     private val deviceCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(device: MidiDeviceInfo) {
             openMidiDevice(device)
         }
-
         override fun onDeviceRemoved(device: MidiDeviceInfo) {
             refreshMidiDevices()
         }
     }
-
     private val pickSf2Launcher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -135,10 +123,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         repeat(4) { idx ->
             val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
             val vol = prefs.getFloat("l${idx}_vol", 0.85f)
@@ -155,13 +141,10 @@ class MainActivity : ComponentActivity() {
                 )
             )
         }
-
         val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
-
         engineReady = nativeInitEngine()
         audioStatusState.value = if (engineReady) "Audio: OK" else "Audio: ERRO"
-
         layersState.forEach { state ->
             nativeSetLayerEnabled(state.index, state.enabled)
             nativeSetLayerVolume(state.index, state.volume)
@@ -169,9 +152,7 @@ class MainActivity : ComponentActivity() {
                 loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
             }
         }
-
         setupMidi()
-
         setContent {
             val palette = StageThemes.byId(themeIdState.value)
         val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
@@ -232,7 +213,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
     private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
         if (layer !in layersState.indices || path.isBlank()) return
         val file = java.io.File(path)
@@ -267,7 +247,6 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
-
     private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
         val current = layersState.getOrNull(layer) ?: return
         if (current.presetCount <= 0) return
@@ -277,20 +256,17 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
         updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
     }
-
     private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
         if (index in layersState.indices) {
             layersState[index] = transform(layersState[index])
         }
     }
-
     private fun setupMidi() {
         val mgr = getSystemService(Context.MIDI_SERVICE) as? MidiManager ?: return
         midiManager = mgr
         mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, { cmd -> mainHandler.post(cmd) }, deviceCallback)
         refreshMidiDevices()
     }
-
     private fun refreshMidiDevices() {
         val mgr = midiManager ?: return
         closeMidiResources()
@@ -301,7 +277,6 @@ class MainActivity : ComponentActivity() {
         }
         infos.forEach { openMidiDevice(it) }
     }
-
     private fun openMidiDevice(info: MidiDeviceInfo) {
         val mgr = midiManager ?: return
         if (info.outputPortCount <= 0) return
@@ -317,21 +292,18 @@ class MainActivity : ComponentActivity() {
             mainHandler.post { midiStatusState.value = "MIDI conectado: $name" }
         }, mainHandler)
     }
-
     private fun closeMidiResources() {
         openPorts.forEach { runCatching { it.close() } }
         openPorts.clear()
         openDevices.forEach { runCatching { it.close() } }
         openDevices.clear()
     }
-
     override fun onDestroy() {
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
         super.onDestroy()
     }
-
     external fun nativeInitEngine(): Boolean
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
     external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
@@ -343,14 +315,12 @@ class MainActivity : ComponentActivity() {
     external fun nativeAllNotesOff()
     external fun nativeGetPresetCount(layer: Int): Int
     external fun nativeGetPresetName(layer: Int, index: Int): String
-
     companion object {
         init {
             System.loadLibrary("teclastm")
         }
     }
 }
-
 @Composable
 private fun StageScreen(
     palette: StagePalette,
@@ -372,7 +342,6 @@ private fun StageScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
-            )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -404,7 +373,6 @@ private fun StageScreen(
                 }
             }
         }
-
         // Header de status + PANIC com glow
         Row(
             modifier = Modifier
@@ -439,7 +407,6 @@ private fun StageScreen(
                 Text("PANIC", color = palette.danger, fontWeight = FontWeight.ExtraBold)
             }
         }
-
         when (layout) {
             StageLayoutMode.MIXER_FADERS -> {
                 // MESA DE SOM: 4 canais lado a lado com fader vertical + VU meter de LEDs
@@ -516,7 +483,6 @@ private fun StageScreen(
                 }
             }
         }
-
         // Piano virtual conectado ao tema e ao motor nativo
         TeclasPianoSection(
             palette = palette,
@@ -528,7 +494,6 @@ private fun StageScreen(
         )
         }
     }
-
 @Composable
 private fun MixerChannelColumn(
     layer: LayerUiState,
@@ -565,7 +530,6 @@ private fun MixerChannelColumn(
         ) {
             Text(if (layer.enabled) "ON" else "MUTE", color = if (layer.enabled) palette.accentSecondary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
-
         // Fader vertical + VU meter
         Row(
             modifier = Modifier.heightIn(min = 96.dp, max = 140.dp),
@@ -582,7 +546,6 @@ private fun MixerChannelColumn(
             )
             LedMeter(level = if (layer.enabled) layer.volume else 0f, accent = palette.accentSecondary, danger = palette.danger, height = 150.dp)
         }
-
         Text(
             text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
             color = palette.textMuted,
@@ -612,7 +575,6 @@ private fun MixerChannelColumn(
         }
     }
 }
-
 @Composable
 private fun RackStripCard(
     layer: LayerUiState,
@@ -651,7 +613,6 @@ private fun RackStripCard(
         Slider(value = layer.volume, onValueChange = onVolume)
     }
 }
-
 @Composable
 private fun StageDeckCard(
     layer: LayerUiState,
@@ -689,7 +650,6 @@ private fun StageDeckCard(
         Slider(value = layer.volume, onValueChange = onVolume)
     }
 }
-
 @Composable
 private fun BenchTileCard(
     layer: LayerUiState,
@@ -729,7 +689,6 @@ private fun BenchTileCard(
         }
     }
 }
-
 @Composable
 private fun VerticalFader(
     value: Float,
@@ -771,7 +730,6 @@ private fun VerticalFader(
         )
     }
 }
-
 @Composable
 private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
     val segments = 12
@@ -797,7 +755,6 @@ private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
         }
     }
 }
-
 @Composable
 private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onClick: () -> Unit) {
     Box(
@@ -812,7 +769,6 @@ private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onCli
         Text(text, color = if (enabled) palette.textPrimary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
     }
 }
-
 private fun mainHandlerPostOff(note: Int, onTestNote: (Int, Boolean) -> Unit) {
     Handler(Looper.getMainLooper()).postDelayed({ onTestNote(note, false) }, 260L)
 }
