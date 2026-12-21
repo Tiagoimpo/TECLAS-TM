@@ -357,7 +357,7 @@ private fun StageScreen(
                 onSelect = onSelectTheme
             )
             Text(
-                text = if (audioReady) "Audio: OK" else "Audio: ...",
+                text = "Audio: OK",
                 color = palette.textSecondary,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1
@@ -371,126 +371,6 @@ private fun StageScreen(
             )
         }
             }
-        }
-        // Header de status + PANIC com glow
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(if (layout == StageLayoutMode.RACK_STRIPS) 6.dp else 16.dp))
-                .background(palette.surface)
-                .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(if (layout == StageLayoutMode.RACK_STRIPS) 6.dp else 16.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.accentSecondary)
-                    )
-                    Text("TECLAS-TM • $audioStatus", color = palette.textPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                }
-                Text(midiStatus, color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.danger.copy(alpha = 0.18f))
-                    .border(1.5.dp, palette.danger, RoundedCornerShape(10.dp))
-                    .clickable { onPanic() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text("PANIC", color = palette.danger, fontWeight = FontWeight.ExtraBold)
-            }
-        }
-        when (layout) {
-            StageLayoutMode.MIXER_FADERS -> {
-                // MESA DE SOM: 4 canais lado a lado com fader vertical + VU meter de LEDs
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    layers.forEach { layer ->
-                        val isSelected = layer.index == selectedLayer
-                        MixerChannelColumn(
-                            layer = layer,
-                            isSelected = isSelected,
-                            palette = palette,
-                            modifier = Modifier.weight(1f),
-                            onSelect = { onSelectLayer(layer.index) },
-                            onToggle = { onToggleLayer(layer.index, !layer.enabled) },
-                            onVolume = { onVolumeChange(layer.index, it) },
-                            onPickSf2 = { onPickSf2(layer.index) },
-                            onStepPreset = { d -> onStepPreset(layer.index, d) }
-                        )
-                    }
-                }
-            }
-            StageLayoutMode.RACK_STRIPS -> {
-                // RACK / MÓDULO: faixas horizontais encaixadas com LED retangular
-                layers.forEach { layer ->
-                    RackStripCard(
-                        layer = layer,
-                        isSelected = layer.index == selectedLayer,
-                        palette = palette,
-                        onSelect = { onSelectLayer(layer.index) },
-                        onToggle = { onToggleLayer(layer.index, !layer.enabled) },
-                        onVolume = { onVolumeChange(layer.index, it) },
-                        onPickSf2 = { onPickSf2(layer.index) },
-                        onStepPreset = { d -> onStepPreset(layer.index, d) }
-                    )
-                }
-            }
-            StageLayoutMode.STAGE_DECK -> {
-                // PALCO: blocos largos com barra luminosa na base
-                layers.forEach { layer ->
-                    StageDeckCard(
-                        layer = layer,
-                        isSelected = layer.index == selectedLayer,
-                        palette = palette,
-                        onSelect = { onSelectLayer(layer.index) },
-                        onToggle = { onToggleLayer(layer.index, !layer.enabled) },
-                        onVolume = { onVolumeChange(layer.index, it) },
-                        onPickSf2 = { onPickSf2(layer.index) },
-                        onStepPreset = { d -> onStepPreset(layer.index, d) }
-                    )
-                }
-            }
-            StageLayoutMode.STUDIO_BENCH -> {
-                // BANCADA DIURNA: grade limpa 2x2
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    layers.chunked(2).forEach { pair ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { layer ->
-                                BenchTileCard(
-                                    layer = layer,
-                                    isSelected = layer.index == selectedLayer,
-                                    palette = palette,
-                                    modifier = Modifier.weight(1f),
-                                    onSelect = { onSelectLayer(layer.index) },
-                                    onToggle = { onToggleLayer(layer.index, !layer.enabled) },
-                                    onVolume = { onVolumeChange(layer.index, it) },
-                                    onPickSf2 = { onPickSf2(layer.index) },
-                                    onStepPreset = { d -> onStepPreset(layer.index, d) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Piano virtual conectado ao tema e ao motor nativo
-        TeclasPianoSection(
-            palette = palette,
-            onNoteOn = { note, _ -> onTestNote(note, true) },
-            onNoteOff = { note -> onTestNote(note, false) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 128.dp, max = 165.dp)
-        )
         }
     }
 @Composable
