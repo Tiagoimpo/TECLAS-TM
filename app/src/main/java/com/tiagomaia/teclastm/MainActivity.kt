@@ -372,7 +372,7 @@ private fun StageScreen(
             )
         }
             }
-        }
+
     }
 @Composable
 private fun MixerChannelColumn(
