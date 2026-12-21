@@ -377,7 +377,7 @@ private fun StageScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(145.dp),
+                    .weight(0.42f, fill = true),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 layers.take(4).forEachIndexed { idx, layer ->
@@ -403,7 +403,7 @@ private fun StageScreen(
                 onNoteOff = { note -> onTestNote(note, false) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp),
+                    .weight(0.58f, fill = true),
                 startMidiNote = 48,
                 whiteKeyCount = 22
             )
