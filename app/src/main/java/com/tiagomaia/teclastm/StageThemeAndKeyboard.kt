@@ -41,7 +41,9 @@ fun TeclasPianoSection(
     onNoteOff: (Int) -> Unit,
     modifier: Modifier = Modifier,
     startMidiNote: Int = 48,
-    whiteKeyCount: Int = 22
+    whiteKeyCount: Int = 22,
+    splitEnabled: Boolean = false,
+    splitMidiNote: Int = startMidiNote + 14
 ) {
     var pitchValue by remember { mutableFloatStateOf(0.5f) }
     var modValue by remember { mutableFloatStateOf(0.15f) }
@@ -210,6 +212,19 @@ fun TeclasPianoSection(
                             topLeft = Offset(left, 4.dp.toPx()),
                             size = Size(blackW, blackH),
                             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                    }
+                }
+
+                if (splitEnabled) {
+                    val splitIdx = whiteNotes.indexOfFirst { it >= splitMidiNote }.takeIf { it > 0 }
+                    if (splitIdx != null) {
+                        val splitX = splitIdx * whiteW
+                        drawLine(
+                            color = palette.accentSecondary,
+                            start = Offset(splitX, 0f),
+                            end = Offset(splitX, whiteH),
+                            strokeWidth = 3.dp.toPx()
                         )
                     }
                 }
