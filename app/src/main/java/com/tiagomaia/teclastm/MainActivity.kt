@@ -377,7 +377,7 @@ private fun StageScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.44f),
+                    .height(145.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 layers.take(4).forEachIndexed { idx, layer ->
@@ -387,8 +387,7 @@ private fun StageScreen(
                         isSelected = isSel,
                         palette = palette,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
+                            .height(130.dp),
                         onSelect = { onSelectLayer(idx) },
                         onToggle = { onToggleLayer(idx, !layer.enabled) },
                         onVolume = { vol -> onVolumeChange(idx, vol) },
@@ -404,7 +403,7 @@ private fun StageScreen(
                 onNoteOff = { note -> onTestNote(note, false) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.56f),
+                    .height(210.dp),
                 startMidiNote = 48,
                 whiteKeyCount = 22
             )
