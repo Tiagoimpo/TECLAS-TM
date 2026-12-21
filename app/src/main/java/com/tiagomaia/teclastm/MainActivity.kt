@@ -517,22 +517,15 @@ private fun StageScreen(
             }
         }
 
-        // Teclas rápidas de teste iluminadas
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("C4" to 60, "D4" to 62, "E4" to 64, "G4" to 67).forEach { (label, note) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.verticalGradient(listOf(palette.surfaceAlt, palette.surface)))
-                        .border(1.5.dp, palette.accent.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-                        .clickable {
-                            onTestNote(note, true)
-                            mainHandlerPostOff(note, onTestNote)
-                        }
+        // Piano virtual conectado ao tema e ao motor nativo
+        TeclasPianoSection(
+            palette = palette,
+            onNoteOn = { note, _ -> onTestNote(note, true) },
+            onNoteOff = { note -> onTestNote(note, false) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(165.dp)
+        )
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {

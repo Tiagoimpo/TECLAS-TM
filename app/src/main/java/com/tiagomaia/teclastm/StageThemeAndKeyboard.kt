@@ -1,0 +1,264 @@
+package com.tiagomaia.teclastm
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun TeclasPianoSection(
+    palette: StagePalette,
+    onNoteOn: (Int, Int) -> Unit,
+    onNoteOff: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    startMidiNote: Int = 48,
+    whiteKeyCount: Int = 22
+) {
+    var pitchValue by remember { mutableFloatStateOf(0.5f) }
+    var modValue by remember { mutableFloatStateOf(0.15f) }
+    val activeNotes = remember { mutableStateListOf<Int>() }
+
+    val whiteNotes = remember(startMidiNote, whiteKeyCount) {
+        val semitonesInOctave = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+        val result = IntArray(whiteKeyCount)
+        var octaveBase = (startMidiNote / 12) * 12
+        var idxInOctave = semitonesInOctave.indexOf(startMidiNote % 12).coerceAtLeast(0)
+        for (i in 0 until whiteKeyCount) {
+            result[i] = octaveBase + semitonesInOctave[idxInOctave]
+            idxInOctave++
+            if (idxInOctave >= semitonesInOctave.size) {
+                idxInOctave = 0
+                octaveBase += 12
+            }
+        }
+        result
+    }
+    val noteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(palette.bgBottom)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface.copy(alpha = 0.85f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            PianoControlStrip(
+                label = "PITCH",
+                value = pitchValue,
+                accent = palette.accent,
+                onChange = { pitchValue = it },
+                modifier = Modifier.weight(1f)
+            )
+            PianoControlStrip(
+                label = "MOD",
+                value = modValue,
+                accent = palette.border,
+                onChange = { modValue = it },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(palette.bgTop)
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(startMidiNote, whiteKeyCount) {
+                        awaitPointerEventScope {
+                            var currentNote: Int? = null
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pos = event.changes.firstOrNull()?.position ?: continue
+                                val wKey = size.width / whiteKeyCount.toFloat()
+                                val blackHeight = size.height * 0.58f
+                                val blackWidth = wKey * 0.62f
+
+                                var hitNote: Int? = null
+                                if (pos.y <= blackHeight) {
+                                    for (i in 0 until whiteKeyCount - 1) {
+                                        val n = whiteNotes[i]
+                                        val mod = n % 12
+                                        if (mod != 4 && mod != 11) {
+                                            val center = (i + 1) * wKey
+                                            val left = center - blackWidth / 2f
+                                            if (pos.x in left..(left + blackWidth)) {
+                                                hitNote = n + 1
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                                if (hitNote == null) {
+                                    val wIdx = (pos.x / wKey).toInt().coerceIn(0, whiteKeyCount - 1)
+                                    hitNote = whiteNotes[wIdx]
+                                }
+
+                                when (event.type) {
+                                    PointerEventType.Press, PointerEventType.Move -> {
+                                        if (event.type == PointerEventType.Press || event.changes.first().pressed) {
+                                            if (currentNote != hitNote) {
+                                                currentNote?.let { prev ->
+                                                    activeNotes.remove(prev)
+                                                    onNoteOff(prev)
+                                                }
+                                                currentNote = hitNote
+                                                activeNotes.add(hitNote)
+                                                onNoteOn(hitNote, 100)
+                                            }
+                                        }
+                                    }
+                                    PointerEventType.Release, PointerEventType.Exit -> {
+                                        currentNote?.let { prev ->
+                                            activeNotes.remove(prev)
+                                            onNoteOff(prev)
+                                        }
+                                        currentNote = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+            ) {
+                val whiteW = size.width / whiteKeyCount.toFloat()
+                val whiteH = size.height
+                val labelBandH = 24.dp.toPx()
+
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(palette.accent, palette.border, palette.meterHigh)
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 4.dp.toPx())
+                )
+
+                for (i in 0 until whiteKeyCount) {
+                    val note = whiteNotes[i]
+                    val isActive = note in activeNotes
+                    val x = i * whiteW
+                    drawRect(
+                        color = if (isActive) palette.accent.copy(alpha = 0.85f) else Color(0xFFF1F5F9),
+                        topLeft = Offset(x + 0.5f, 4.dp.toPx()),
+                        size = Size((whiteW - 1f).coerceAtLeast(1f), whiteH - 4.dp.toPx())
+                    )
+                    drawRect(
+                        color = if (isActive) palette.border.copy(alpha = 0.4f) else Color(0xFFE2E8F0),
+                        topLeft = Offset(x + 0.5f, whiteH - labelBandH),
+                        size = Size((whiteW - 1f).coerceAtLeast(1f), labelBandH)
+                    )
+                }
+
+                val blackW = whiteW * 0.62f
+                val blackH = whiteH * 0.58f
+                for (i in 0 until whiteKeyCount - 1) {
+                    val note = whiteNotes[i]
+                    val mod = note % 12
+                    if (mod != 4 && mod != 11) {
+                        val bNote = note + 1
+                        val isActive = bNote in activeNotes
+                        val center = (i + 1) * whiteW
+                        val left = center - blackW / 2f
+                        drawRoundRect(
+                            color = if (isActive) palette.meterHigh else Color(0xFF0F172A),
+                            topLeft = Offset(left, 4.dp.toPx()),
+                            size = Size(blackW, blackH),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                whiteNotes.forEach { note ->
+                    val name = "${noteNames[note % 12]}${(note / 12) - 1}"
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = name,
+                            color = Color(0xFF334155),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PianoControlStrip(
+    label: String,
+    value: Float,
+    accent: Color,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF94A3B8),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF1A2234))
+                .pointerInput(label) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val ratio = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onChange(ratio)
+                    }
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(value.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.55f), accent)))
+            )
+        }
+    }
+}
