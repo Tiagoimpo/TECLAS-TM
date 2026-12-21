@@ -11,6 +11,7 @@ import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -76,6 +76,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -224,9 +225,7 @@ class MainActivity : ComponentActivity() {
                     var pendingUpdate by remember { mutableStateOf<RemoteUpdateInfo?>(null) }
 
                     LaunchedEffect(Unit) {
-                        val currentCode = runCatching {
-                            ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
-                        }.getOrDefault(0)
+                        val currentCode = getCurrentVersionCode(ctx)
                         val remote = fetchRemoteUpdate(
                             "https://raw.githubusercontent.com/Tiagoimpo/TECLAS-TM/main/version.json"
                         )
@@ -438,6 +437,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun getCurrentVersionCode(context: Context): Long {
+    return runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    }.getOrDefault(0L)
+}
+
 @Composable
 private fun StageScreen(
     palette: StagePalette,
@@ -629,129 +635,6 @@ private fun MixerChannelColumn(
 }
 
 @Composable
-private fun RackStripCard(
-    layer: LayerUiState,
-    isSelected: Boolean,
-    palette: StagePalette,
-    onSelect: () -> Unit,
-    onToggle: () -> Unit,
-    onVolume: (Float) -> Unit,
-    onPickSf2: () -> Unit,
-    onStepPreset: (Int) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isSelected) palette.surfaceAlt else palette.surface)
-            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border, RoundedCornerShape(4.dp))
-            .clickable { onSelect() }
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(width = 14.dp, height = 22.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (layer.enabled) palette.accentSecondary else palette.bg)
-                    .clickable { onToggle() }
-            )
-            Text("RACK ${layer.index + 1}", color = palette.accent, fontWeight = FontWeight.Bold)
-            Text(
-                if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount} • ${layer.presetName}" else layer.presetName,
-                color = palette.textPrimary,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall
-            )
-            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
-            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
-            MiniBtn("SF2", palette, true) { onPickSf2() }
-        }
-        Slider(value = layer.volume, onValueChange = onVolume)
-    }
-}
-
-@Composable
-private fun StageDeckCard(
-    layer: LayerUiState,
-    isSelected: Boolean,
-    palette: StagePalette,
-    onSelect: () -> Unit,
-    onToggle: () -> Unit,
-    onVolume: (Float) -> Unit,
-    onPickSf2: () -> Unit,
-    onStepPreset: (Int) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(palette.surface, palette.surfaceAlt)))
-            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-            .clickable { onSelect() }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = layer.enabled, onCheckedChange = { onToggle() })
-            Text("DECK ${layer.index + 1}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
-            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
-            MiniBtn("SF2", palette, true) { onPickSf2() }
-        }
-        Text(
-            if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}" else layer.presetName,
-            color = palette.accent,
-            style = MaterialTheme.typography.bodySmall
-        )
-        Slider(value = layer.volume, onValueChange = onVolume)
-    }
-}
-
-@Composable
-private fun BenchTileCard(
-    layer: LayerUiState,
-    isSelected: Boolean,
-    palette: StagePalette,
-    modifier: Modifier,
-    onSelect: () -> Unit,
-    onToggle: () -> Unit,
-    onVolume: (Float) -> Unit,
-    onPickSf2: () -> Unit,
-    onStepPreset: (Int) -> Unit
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.surface)
-            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border, RoundedCornerShape(12.dp))
-            .clickable { onSelect() }
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("CH ${layer.index + 1}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
-            Switch(checked = layer.enabled, onCheckedChange = { onToggle() })
-        }
-        Text(
-            if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}" else layer.presetName,
-            color = palette.textMuted,
-            maxLines = 1,
-            style = MaterialTheme.typography.labelSmall
-        )
-        Slider(value = layer.volume, onValueChange = onVolume)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
-            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
-            MiniBtn("SF2", palette, true) { onPickSf2() }
-        }
-    }
-}
-
-@Composable
 private fun VerticalFader(
     value: Float,
     accent: Color,
@@ -904,7 +787,7 @@ private fun ThemeExpandButton(
 }
 
 private data class RemoteUpdateInfo(
-    val versionCode: Int,
+    val versionCode: Long,
     val versionName: String,
     val apkUrl: String,
     val notes: String
@@ -912,10 +795,16 @@ private data class RemoteUpdateInfo(
 
 private suspend fun fetchRemoteUpdate(url: String): RemoteUpdateInfo? = withContext(Dispatchers.IO) {
     try {
-        val raw = URL(url).readText()
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
         val obj = JSONObject(raw)
         RemoteUpdateInfo(
-            versionCode = obj.optInt("versionCode", 0),
+            versionCode = obj.optLong("versionCode", 0L),
             versionName = obj.optString("versionName", ""),
             apkUrl = obj.optString("apkUrl", ""),
             notes = obj.optString("notes", "")
@@ -926,29 +815,51 @@ private suspend fun fetchRemoteUpdate(url: String): RemoteUpdateInfo? = withCont
 }
 
 private fun startApkDownload(context: Context, apkUrl: String, fileName: String) {
-    val request = DownloadManager.Request(Uri.parse(apkUrl))
+    val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+    val destFile = File(destDir, fileName)
+    if (destFile.exists()) runCatching { destFile.delete() }
+
+    val uri = runCatching { Uri.parse(apkUrl) }.getOrNull() ?: return
+    val request = DownloadManager.Request(uri)
         .setTitle(fileName)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(true)
 
-    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val downloadId = dm.enqueue(request)
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+    val downloadId = runCatching { dm?.enqueue(request) }.getOrNull()
+
+    if (downloadId == null || downloadId <= 0L) {
+        openUrlInBrowser(context, apkUrl)
+        return
+    }
 
     val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
             if (id != downloadId) return
             runCatching { ctx.unregisterReceiver(this) }
-            val file = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
-            if (!file.exists()) return
-            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            val cursor = dm?.query(query)
+            var status = DownloadManager.STATUS_FAILED
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                }
+            }
+            if (status != DownloadManager.STATUS_SUCCESSFUL || !destFile.exists() || destFile.length() <= 0L) {
+                openUrlInBrowser(ctx, apkUrl)
+                return
+            }
+
+            val contentUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", destFile)
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching { ctx.startActivity(installIntent) }
+            runCatching { ctx.startActivity(installIntent) }.onFailure { openUrlInBrowser(ctx, apkUrl) }
         }
     }
     ContextCompat.registerReceiver(
@@ -957,6 +868,13 @@ private fun startApkDownload(context: Context, apkUrl: String, fileName: String)
         IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
         ContextCompat.RECEIVER_EXPORTED
     )
+}
+
+private fun openUrlInBrowser(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 @Composable
