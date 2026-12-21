@@ -138,6 +138,10 @@ class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var midiManager: MidiManager? = null
+    private var masterMidiCcLearned: Int = 7
+    private var midiLearnMasterActive: Boolean = false
+    private var masterVolModeCurrent: String = "TOUCH"
+    private var onMasterVolumeFromMidi: ((Float) -> Unit)? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
     private var engineReady = false
@@ -185,6 +189,17 @@ class MainActivity : ComponentActivity() {
                 0xB0 -> {
                     when (d1) {
                         64 -> nativeSetSustain(d2 >= 64)
+                        else -> if (midiLearnMasterActive || d1 == masterMidiCcLearned) {
+                            if (midiLearnMasterActive) {
+                                masterMidiCcLearned = d1
+                                midiLearnMasterActive = false
+                                prefs.edit().putInt("master_midi_cc", d1).apply()
+                            }
+                            if (masterVolModeCurrent == "MIDI") {
+                                val vol = (d2 / 127f).coerceIn(0f, 1f)
+                                mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
+                            }
+                        }
                         7 -> {
                             val layer = selectedLayerState.intValue
                             val vol = d2 / 127f
@@ -306,6 +321,9 @@ class MainActivity : ComponentActivity() {
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
+                var masterVolMode by remember { mutableStateOf(prefs.getString("master_vol_mode", "TOUCH") ?: "TOUCH") }
+                var masterMidiCc by remember { mutableStateOf(prefs.getInt("master_midi_cc", 7)) }
+                var midiLearnMaster by remember { mutableStateOf(false) }
             var keyboardPreset by remember {
                 val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
                 mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
@@ -466,8 +484,18 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
-                        masterVolume = masterVolume,
-                        onMasterVolumeChange = { vol ->
+                        masterMidiCcLearned = masterMidiCc
+                midiLearnMasterActive = midiLearnMaster
+                masterVolModeCurrent = masterVolMode
+                masterVolume = masterVolume,
+                        onMasterVolumeFromMidi = { vol ->
+                    masterVolume = vol
+                    prefs.edit().putFloat("master_vol", vol).apply()
+                    layersState.forEach { l ->
+                        if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
+                    }
+                }
+                onMasterVolumeChange = { vol ->
                             masterVolume = vol
                             prefs.edit().putFloat("master_vol", vol).apply()
                             layersState.forEach { l ->
