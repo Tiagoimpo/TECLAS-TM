@@ -174,6 +174,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val palette = StageThemes.byId(themeIdState.value)
+        val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
+        val scope = rememberCoroutineScope()
+        var showSfLibrary by remember { mutableStateOf(false) }
+        var sfLibraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
+        var selectedSfId by remember { mutableStateOf<String?>(null) }
+        fun refreshLibrary(scan: Boolean) {
+            scope.launch {
+                if (scan) runCatching { sfLibrary.scanDownloadsSf2() }
+                sfLibraryItems = sfLibrary.listAll()
+            }
+        }
+        LaunchedEffect(Unit) { refreshLibrary(scan = true) }
             TeclasTmTheme(palette = palette) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
