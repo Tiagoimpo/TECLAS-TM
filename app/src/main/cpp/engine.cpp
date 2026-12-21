@@ -140,6 +140,24 @@ public:
         }
     }
 
+    int getPresetCount(int layer) {
+        if (layer < 0 || layer >= MAX_LAYERS) return 0;
+        std::lock_guard<std::mutex> l(layers_[layer].mtx);
+        if (!layers_[layer].font) return 0;
+        return tsf_get_presetcount(layers_[layer].font);
+    }
+
+    const char* getPresetName(int layer, int index) {
+        if (layer < 0 || layer >= MAX_LAYERS) return "";
+        std::lock_guard<std::mutex> l(layers_[layer].mtx);
+        if (!layers_[layer].font) return "";
+        int count = tsf_get_presetcount(layers_[layer].font);
+        if (count <= 0) return "";
+        int safeIdx = std::clamp(index, 0, count - 1);
+        const char* name = tsf_get_presetname(layers_[layer].font, safeIdx);
+        return name ? name : "";
+    }
+
     void allNotesOff() {
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
@@ -289,6 +307,22 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeAllNotesOff(
     JNIEnv*, jobject
 ) {
     gEngine.allNotesOff();
+}
+
+
+JNIEXPORT jint JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeGetPresetCount(
+    JNIEnv*, jobject, jint layer
+) {
+    return gEngine.getPresetCount(layer);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeGetPresetName(
+    JNIEnv* env, jobject, jint layer, jint index
+) {
+    const char* name = gEngine.getPresetName(layer, index);
+    return env->NewStringUTF(name);
 }
 
 }
