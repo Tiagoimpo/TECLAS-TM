@@ -10,11 +10,26 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,6 +55,7 @@ data class LayerUiState(
 class MainActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var midiManager: MidiManager? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
@@ -105,9 +121,18 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val layer = pendingPickLayer
-        val copiedPath = Sf2Storage.copyUriToLayerSf2(this, uri, layer)
-        if (copiedPath != null) {
-            loadSf2IntoLayer(layer, copiedPath, 0)
+        updateLayer(layer) { it.copy(presetName = "Importando SF2...") }
+        ioScope.launch {
+            val copiedPath = runCatching {
+                Sf2Storage.copyUriToLayerSf2(this@MainActivity, uri, layer)
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (copiedPath != null && File(copiedPath).exists() && File(copiedPath).length() > 0L) {
+                    loadSf2IntoLayer(layer, copiedPath, 0)
+                } else {
+                    updateLayer(layer) { it.copy(presetName = "Falha ao abrir SF2", presetCount = 0) }
+                }
+            }
         }
     }
 
@@ -321,113 +346,463 @@ private fun StageScreen(
     onPanic: () -> Unit,
     onTestNote: (Int, Boolean) -> Unit
 ) {
+    val layout = palette.id.layout
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.bg)
+            .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Barra superior: seletor de temas (muda cor + formato)
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(StageThemeId.entries) { id ->
-                FilterChip(
-                    selected = id == palette.id,
-                    onClick = { onSelectTheme(id) },
-                    label = { Text(id.label) }
-                )
+                val active = id == palette.id
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(if (id.layout == StageLayoutMode.RACK_STRIPS) 4.dp else 999.dp))
+                        .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.surface)
+                        .border(
+                            width = if (active) 2.dp else 1.dp,
+                            color = if (active) palette.accent else palette.border.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(if (id.layout == StageLayoutMode.RACK_STRIPS) 4.dp else 999.dp)
+                        )
+                        .clickable { onSelectTheme(id) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = id.label,
+                        color = if (active) palette.accent else palette.textPrimary,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
+
+        // Header de status + PANIC com glow
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(if (layout == StageLayoutMode.RACK_STRIPS) 6.dp else 16.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(if (layout == StageLayoutMode.RACK_STRIPS) 6.dp else 16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("TECLAS-TM • $audioStatus", style = MaterialTheme.typography.titleMedium)
-                Text(midiStatus, style = MaterialTheme.typography.bodySmall)
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.accentSecondary)
+                    )
+                    Text("TECLAS-TM • $audioStatus", color = palette.textPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                }
+                Text(midiStatus, color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Button(onClick = onPanic) { Text("PANIC") }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.danger.copy(alpha = 0.18f))
+                    .border(1.5.dp, palette.danger, RoundedCornerShape(10.dp))
+                    .clickable { onPanic() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("PANIC", color = palette.danger, fontWeight = FontWeight.ExtraBold)
+            }
         }
 
-        layers.forEach { layer ->
-            val isSelected = layer.index == selectedLayer
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = if (isSelected) palette.surfaceAlt else palette.surface),
-                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        when (layout) {
+            StageLayoutMode.MIXER_FADERS -> {
+                // MESA DE SOM: 4 canais lado a lado com fader vertical + VU meter de LEDs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectLayer(layer.index) },
-                            label = { Text("L${layer.index + 1}${if (isSelected) "*" else ""}") }
+                    layers.forEach { layer ->
+                        val isSelected = layer.index == selectedLayer
+                        MixerChannelColumn(
+                            layer = layer,
+                            isSelected = isSelected,
+                            palette = palette,
+                            modifier = Modifier.weight(1f),
+                            onSelect = { onSelectLayer(layer.index) },
+                            onToggle = { onToggleLayer(layer.index, !layer.enabled) },
+                            onVolume = { onVolumeChange(layer.index, it) },
+                            onPickSf2 = { onPickSf2(layer.index) },
+                            onStepPreset = { d -> onStepPreset(layer.index, d) }
                         )
-                        Switch(
-                            checked = layer.enabled,
-                            onCheckedChange = { onToggleLayer(layer.index, it) }
-                        )
-                        Slider(
-                            value = layer.volume,
-                            onValueChange = { onVolumeChange(layer.index, it) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(onClick = { onPickSf2(layer.index) }) { Text("SF2") }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (layer.presetCount > 0)
-                                "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}"
-                            else
-                                layer.presetName,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = { onStepPreset(layer.index, -1) },
-                                enabled = layer.presetCount > 0
-                            ) { Text("-") }
-                            OutlinedButton(
-                                onClick = { onStepPreset(layer.index, 1) },
-                                enabled = layer.presetCount > 0
-                            ) { Text("+") }
+                }
+            }
+            StageLayoutMode.RACK_STRIPS -> {
+                // RACK / MÓDULO: faixas horizontais encaixadas com LED retangular
+                layers.forEach { layer ->
+                    RackStripCard(
+                        layer = layer,
+                        isSelected = layer.index == selectedLayer,
+                        palette = palette,
+                        onSelect = { onSelectLayer(layer.index) },
+                        onToggle = { onToggleLayer(layer.index, !layer.enabled) },
+                        onVolume = { onVolumeChange(layer.index, it) },
+                        onPickSf2 = { onPickSf2(layer.index) },
+                        onStepPreset = { d -> onStepPreset(layer.index, d) }
+                    )
+                }
+            }
+            StageLayoutMode.STAGE_DECK -> {
+                // PALCO: blocos largos com barra luminosa na base
+                layers.forEach { layer ->
+                    StageDeckCard(
+                        layer = layer,
+                        isSelected = layer.index == selectedLayer,
+                        palette = palette,
+                        onSelect = { onSelectLayer(layer.index) },
+                        onToggle = { onToggleLayer(layer.index, !layer.enabled) },
+                        onVolume = { onVolumeChange(layer.index, it) },
+                        onPickSf2 = { onPickSf2(layer.index) },
+                        onStepPreset = { d -> onStepPreset(layer.index, d) }
+                    )
+                }
+            }
+            StageLayoutMode.STUDIO_BENCH -> {
+                // BANCADA DIURNA: grade limpa 2x2
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    layers.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { layer ->
+                                BenchTileCard(
+                                    layer = layer,
+                                    isSelected = layer.index == selectedLayer,
+                                    palette = palette,
+                                    modifier = Modifier.weight(1f),
+                                    onSelect = { onSelectLayer(layer.index) },
+                                    onToggle = { onToggleLayer(layer.index, !layer.enabled) },
+                                    onVolume = { onVolumeChange(layer.index, it) },
+                                    onPickSf2 = { onPickSf2(layer.index) },
+                                    onStepPreset = { d -> onStepPreset(layer.index, d) }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Teclas rápidas de teste iluminadas
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("C4" to 60, "D4" to 62, "E4" to 64, "G4" to 67).forEach { (label, note) ->
-                Button(
-                    onClick = {
-                        onTestNote(note, true)
-                        mainHandlerPostOff(note, onTestNote)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text(label) }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.verticalGradient(listOf(palette.surfaceAlt, palette.surface)))
+                        .border(1.5.dp, palette.accent.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                        .clickable {
+                            onTestNote(note, true)
+                            mainHandlerPostOff(note, onTestNote)
+                        }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun MixerChannelColumn(
+    layer: LayerUiState,
+    isSelected: Boolean,
+    palette: StagePalette,
+    modifier: Modifier,
+    onSelect: () -> Unit,
+    onToggle: () -> Unit,
+    onVolume: (Float) -> Unit,
+    onPickSf2: () -> Unit,
+    onStepPreset: (Int) -> Unit
+) {
+    val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) palette.surfaceAlt else palette.surface)
+            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable { onSelect() }
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("L${layer.index + 1}", color = if (isSelected) palette.accent else palette.textPrimary, fontWeight = FontWeight.ExtraBold)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (layer.enabled) palette.accentSecondary.copy(alpha = 0.25f) else palette.bg)
+                .border(1.dp, if (layer.enabled) palette.accentSecondary else palette.border, RoundedCornerShape(6.dp))
+                .clickable { onToggle() }
+                .padding(vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(if (layer.enabled) "ON" else "MUTE", color = if (layer.enabled) palette.accentSecondary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+
+        // Fader vertical + VU meter
+        Row(
+            modifier = Modifier.height(155.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VerticalFader(
+                value = layer.volume,
+                accent = palette.accent,
+                glow = palette.glow,
+                trackColor = palette.bg,
+                onValueChange = onVolume,
+                height = 150.dp
+            )
+            LedMeter(level = if (layer.enabled) layer.volume else 0f, accent = palette.accentSecondary, danger = palette.danger, height = 150.dp)
+        }
+
+        Text(
+            text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
+            color = palette.textMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Text(
+            text = layer.presetName,
+            color = palette.textPrimary,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.accent.copy(alpha = 0.2f))
+                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
+                .clickable { onPickSf2() }
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("SF2", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun RackStripCard(
+    layer: LayerUiState,
+    isSelected: Boolean,
+    palette: StagePalette,
+    onSelect: () -> Unit,
+    onToggle: () -> Unit,
+    onVolume: (Float) -> Unit,
+    onPickSf2: () -> Unit,
+    onStepPreset: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (isSelected) palette.surfaceAlt else palette.surface)
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border, RoundedCornerShape(4.dp))
+            .clickable { onSelect() }
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(modifier = Modifier.size(width = 14.dp, height = 22.dp).clip(RoundedCornerShape(2.dp)).background(if (layer.enabled) palette.accentSecondary else palette.bg).clickable { onToggle() })
+            Text("RACK ${layer.index + 1}", color = palette.accent, fontWeight = FontWeight.Bold)
+            Text(
+                if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount} • ${layer.presetName}" else layer.presetName,
+                color = palette.textPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall
+            )
+            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
+            MiniBtn("SF2", palette, true) { onPickSf2() }
+        }
+        Slider(value = layer.volume, onValueChange = onVolume)
+    }
+}
+
+@Composable
+private fun StageDeckCard(
+    layer: LayerUiState,
+    isSelected: Boolean,
+    palette: StagePalette,
+    onSelect: () -> Unit,
+    onToggle: () -> Unit,
+    onVolume: (Float) -> Unit,
+    onPickSf2: () -> Unit,
+    onStepPreset: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(palette.surface, palette.surfaceAlt)))
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .clickable { onSelect() }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(checked = layer.enabled, onCheckedChange = { onToggle() })
+            Text("DECK ${layer.index + 1}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
+            MiniBtn("SF2", palette, true) { onPickSf2() }
+        }
+        Text(
+            if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}" else layer.presetName,
+            color = palette.accent,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Slider(value = layer.volume, onValueChange = onVolume)
+    }
+}
+
+@Composable
+private fun BenchTileCard(
+    layer: LayerUiState,
+    isSelected: Boolean,
+    palette: StagePalette,
+    modifier: Modifier,
+    onSelect: () -> Unit,
+    onToggle: () -> Unit,
+    onVolume: (Float) -> Unit,
+    onPickSf2: () -> Unit,
+    onStepPreset: (Int) -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border, RoundedCornerShape(12.dp))
+            .clickable { onSelect() }
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("CH ${layer.index + 1}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+            Switch(checked = layer.enabled, onCheckedChange = { onToggle() })
+        }
+        Text(
+            if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}" else layer.presetName,
+            color = palette.textMuted,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Slider(value = layer.volume, onValueChange = onVolume)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
+            MiniBtn("SF2", palette, true) { onPickSf2() }
+        }
+    }
+}
+
+@Composable
+private fun VerticalFader(
+    value: Float,
+    accent: Color,
+    glow: Color,
+    trackColor: Color,
+    onValueChange: (Float) -> Unit,
+    height: Dp
+) {
+    Box(
+        modifier = Modifier
+            .width(34.dp)
+            .height(height)
+            .clip(RoundedCornerShape(8.dp))
+            .background(trackColor)
+            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    val delta = -dragAmount / size.height.coerceAtLeast(1)
+                    onValueChange((value + delta).coerceIn(0f, 1f))
+                }
+            },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(value.coerceIn(0.02f, 1f))
+                .background(Brush.verticalGradient(listOf(accent, glow)))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .align(Alignment.BottomCenter)
+                .offset(y = -(height * value.coerceIn(0f, 1f)).coerceAtMost(height - 8.dp))
+                .background(Color.White)
+        )
+    }
+}
+
+@Composable
+private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
+    val segments = 12
+    val lit = (level * segments).toInt().coerceIn(0, segments)
+    Column(
+        modifier = Modifier.height(height),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        for (i in segments downTo 1) {
+            val color = when {
+                i > lit -> Color.DarkGray.copy(alpha = 0.35f)
+                i >= 11 -> danger
+                i >= 8 -> accent
+                else -> Color(0xFF22C55E)
+            }
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .weight(1f)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (enabled) palette.surfaceAlt else palette.bg)
+            .border(1.dp, if (enabled) palette.accent.copy(alpha = 0.7f) else palette.border.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = if (enabled) palette.textPrimary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
     }
 }
 
