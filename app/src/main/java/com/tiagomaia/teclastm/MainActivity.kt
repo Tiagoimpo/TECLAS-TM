@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
             }
 
             libraryLayer?.let { idx ->
-                val targetLayer = (uiState.layers).getOrNull(idx)
+                val targetLayer = layersState.getOrNull(idx)
                 if (targetLayer != null) {
                     Sf2LibraryDialog(
                         layerIndex = idx,
