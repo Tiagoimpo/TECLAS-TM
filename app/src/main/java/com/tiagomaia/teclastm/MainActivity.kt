@@ -485,13 +485,6 @@ class MainActivity : ComponentActivity() {
                 midiLearnMasterActive = midiLearnMaster
                 masterVolModeCurrent = masterVolMode
                 masterVolume = masterVolume,
-                        onMasterVolumeFromMidi = { vol ->
-                    masterVolume = vol
-                    prefs.edit().putFloat("master_vol", vol).apply()
-                    layersState.forEach { l ->
-                        if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
-                    }
-                }
                 onMasterVolumeChange = { vol ->
                             masterVolume = vol
                             prefs.edit().putFloat("master_vol", vol).apply()
