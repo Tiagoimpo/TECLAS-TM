@@ -139,11 +139,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openMidiDevice(info: MidiDeviceInfo) {
         val mgr = midiManager ?: return
-        if (info.inputPortCount <= 0) return
+        if (info.outputPortCount <= 0) return
         mgr.openDevice(info, { device ->
             if (device == null) return@openDevice
             openDevices.add(device)
-            val port = device.openInputPort(0)
+            val port = device.openOutputPort(0)
             port?.connect(midiReceiver)
             val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Teclado MIDI"
             mainHandler.post { midiStatusState.value = "MIDI conectado: $name" }
