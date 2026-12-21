@@ -373,7 +373,44 @@ private fun StageScreen(
         }
             }
 
+    
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.44f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                layers.take(4).forEachIndexed { idx, layer ->
+                    val isSel = idx == selectedLayer
+                    MixerChannelColumn(
+                        layer = layer,
+                        isSelected = isSel,
+                        palette = palette,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        onSelect = { onSelectLayer(idx) },
+                        onToggle = { onToggleLayer(idx, !layer.enabled) },
+                        onVolume = { vol -> onVolumeChange(idx, vol) },
+                        onPickSf2 = { onPickSf2(idx) },
+                        onStepPreset = { delta -> onStepPreset(idx, delta) }
+                    )
+                }
+            }
+
+            TeclasPianoSection(
+                palette = palette,
+                onNoteOn = { note, vel -> onTestNote(note, true) },
+                onNoteOff = { note -> onTestNote(note, false) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.56f),
+                startMidiNote = 48,
+                whiteKeyCount = 22
+            )
+        }
     }
+
 @Composable
 private fun MixerChannelColumn(
     layer: LayerUiState,
