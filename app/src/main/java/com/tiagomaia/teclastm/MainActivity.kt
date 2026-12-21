@@ -408,7 +408,6 @@ private fun StageScreen(
                 whiteKeyCount = 22
             )
         }
-    }
 
 @Composable
 private fun MixerChannelColumn(
