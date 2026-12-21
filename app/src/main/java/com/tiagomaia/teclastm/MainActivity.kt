@@ -131,7 +131,9 @@ data class AudioMidiConfig(
     val midiChannelFilter: Int = 0,
     val transposeSemitones: Int = 0,
     val velocityCurve: VelocityCurve = VelocityCurve.NORMAL,
-    val xrunsCount: Int = 0
+    val xrunsCount: Int = 0,
+    val outputDeviceId: Int = 0,
+    val outputDeviceName: String = "Padrão do sistema"
 )
 
 class MainActivity : ComponentActivity() {
@@ -858,6 +860,7 @@ class MainActivity : ComponentActivity() {
     }
 
     external fun nativeInitEngine(): Boolean
+    external fun nativeSetOutputDevice(deviceId: Int)
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
     external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
     external fun nativeSetLayerVolume(layer: Int, volume: Float)

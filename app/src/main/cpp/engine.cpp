@@ -251,6 +251,10 @@ private:
 
     std::mutex streamMutex_;
     std::shared_ptr<oboe::AudioStream> stream_;
+public:
+    void setOutputDeviceId(int32_t id) { outputDeviceId_ = id; restartStream(); }
+private:
+    int32_t outputDeviceId_ = 0;
     int sampleRate_ = 48000;
     LayerSlot layers_[MAX_LAYERS];
     std::vector<float> scratch_;
@@ -358,4 +362,9 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeGetPresetName(
 JNIEXPORT jint JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeGetXRuns(JNIEnv*, jobject) {
     return gEngine.getXRuns();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetOutputDevice(JNIEnv*, jobject, jint deviceId) {
+    gEngine.setOutputDeviceId(deviceId);
 }
