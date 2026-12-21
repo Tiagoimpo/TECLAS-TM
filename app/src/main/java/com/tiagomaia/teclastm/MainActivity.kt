@@ -359,7 +359,7 @@ private fun StageScreen(
             )
             Text(
                 text = "Audio: OK",
-                color = palette.textSecondary,
+                color = palette.textMuted,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1
             )
