@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -651,8 +652,6 @@ private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onCli
 private fun mainHandlerPostOff(note: Int, onTestNote: (Int, Boolean) -> Unit) {
     Handler(Looper.getMainLooper()).postDelayed({ onTestNote(note, false) }, 260L)
 }
-
-
 @Composable
 private fun ThemeExpandButton(
     current: StageThemeId,
