@@ -372,7 +372,7 @@ private fun StageScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
-            .verticalScroll(rememberScrollState())
+            )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -524,7 +524,7 @@ private fun StageScreen(
             onNoteOff = { note -> onTestNote(note, false) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(165.dp)
+                .heightIn(min = 110.dp, max = 160.dp)
         )
         }
     }
@@ -568,7 +568,7 @@ private fun MixerChannelColumn(
 
         // Fader vertical + VU meter
         Row(
-            modifier = Modifier.height(155.dp),
+            modifier = Modifier.heightIn(min = 96.dp, max = 140.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
