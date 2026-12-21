@@ -1,12 +1,30 @@
 package com.tiagomaia.teclastm
 
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiManager
+import android.media.midi.MidiOutputPort
+import android.media.midi.MidiReceiver
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,599 +34,1487 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
-enum class LibraryVisorStyle(val label: String) {
-    WORKSTATION("Workstation"),
-    DIGITAL_DESK("Mesa Digital"),
-    VINTAGE_RACK("Rack Vintage"),
-    RETRO_LCD("Visor LCD"),
-    STAGE_PADS("Stage Pads")
+data class LayerUiState(
+    val index: Int,
+    val enabled: Boolean = true,
+    val volume: Float = 0.85f,
+    val pan: Float = 0.5f,
+    val cutoff: Float = 0.85f,
+    val resonance: Float = 0.15f,
+    val reverb: Float = 0.25f,
+    val chorus: Float = 0.15f,
+    val presetIndex: Int = 0,
+    val presetCount: Int = 0,
+    val presetName: String = "Sem SF2",
+    val sf2Path: String? = null
+)
+
+enum class KeyboardPreset(val label: String, val startNote: Int, val whiteKeys: Int) {
+    COMPACT_22("22 Teclas", 48, 22),
+    STAGE_36("36 Teclas", 36, 36),
+    PRO_49("49 Teclas", 36, 49),
+    LOW_BASS("Bass C2", 24, 22)
 }
 
-@Composable
-fun SoundFontLibrarySheet(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    onScanDownloads: () -> Unit,
-    onPickFile: () -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoadAndReturn: (SoundFontEntry) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var visor by remember { mutableStateOf(LibraryVisorStyle.WORKSTATION) }
-    val selectedEntry = items.firstOrNull { it.id == selectedId } ?: items.firstOrNull()
-
-    val bgColor = when (visor) {
-        LibraryVisorStyle.WORKSTATION -> Color(0xFF070B14)
-        LibraryVisorStyle.DIGITAL_DESK -> Color(0xFF0A0F1A)
-        LibraryVisorStyle.VINTAGE_RACK -> Color(0xFF14110F)
-        LibraryVisorStyle.RETRO_LCD -> Color(0xFF132215)
-        LibraryVisorStyle.STAGE_PADS -> Color(0xFF06060C)
-    }
-
-    val accentColor = when (visor) {
-        LibraryVisorStyle.WORKSTATION -> Color(0xFF00E5FF)
-        LibraryVisorStyle.DIGITAL_DESK -> Color(0xFF38BDF8)
-        LibraryVisorStyle.VINTAGE_RACK -> Color(0xFFF59E0B)
-        LibraryVisorStyle.RETRO_LCD -> Color(0xFFA3E635)
-        LibraryVisorStyle.STAGE_PADS -> Color(0xFFA855F7)
-    }
-
-    val textFont = if (visor == LibraryVisorStyle.RETRO_LCD) FontFamily.Monospace else FontFamily.Default
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(bgColor)
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // BARRA SUPERIOR FIXA
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-            )
-            Text(
-                text = "VISOR DE TIMBRES (${items.size})",
-                color = if (visor == LibraryVisorStyle.RETRO_LCD) accentColor else Color.White,
-                fontFamily = textFont,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 14.sp,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            OutlinedButton(
-                onClick = onScanDownloads,
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
-            ) {
-                Text("Buscar Downloads", fontSize = 11.sp, maxLines = 1)
-            }
-            Button(
-                onClick = onPickFile,
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black)
-            ) {
-                Text("Importar .SF2", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            TextButton(onClick = onClose) {
-                Text("PALCO", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        // SELETOR DOS 5 VISORES
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            LibraryVisorStyle.entries.forEach { style ->
-                val active = style == visor
-                Surface(
-                    onClick = { visor = style },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (active) accentColor else Color.White.copy(alpha = 0.07f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (active) accentColor else Color.White.copy(alpha = 0.2f)
-                    )
-                ) {
-                    Text(
-                        text = style.label.uppercase(),
-                        color = if (active) Color.Black else Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = if (style == LibraryVisorStyle.RETRO_LCD) FontFamily.Monospace else FontFamily.Default,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
-
-        // CONTEÚDO PRINCIPAL EM TELA CHEIA
-        if (items.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "NENHUM .SF2 ENCONTRADO",
-                        color = accentColor,
-                        fontFamily = textFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Text(
-                        text = "Toque em Buscar Downloads ou Importar .SF2 para carregar seus instrumentos.",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontFamily = textFont,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        } else {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                when (visor) {
-                    LibraryVisorStyle.WORKSTATION -> WorkstationVisor(
-                        items = items,
-                        selectedId = selectedId,
-                        selectedEntry = selectedEntry,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.DIGITAL_DESK -> DigitalDeskVisor(
-                        items = items,
-                        selectedId = selectedId,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.VINTAGE_RACK -> VintageRackVisor(
-                        items = items,
-                        selectedId = selectedId,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.RETRO_LCD -> RetroLcdVisor(
-                        items = items,
-                        selectedId = selectedId,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.STAGE_PADS -> StagePadsVisor(
-                        items = items,
-                        selectedId = selectedId,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                }
-            }
-        }
-    }
+enum class VelocityCurve(val label: String) {
+    SOFT("Suave"),
+    NORMAL("Normal"),
+    HARD("Firme")
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun WorkstationVisor(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    selectedEntry: SoundFontEntry?,
-    accent: Color,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoad: (SoundFontEntry) -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit
-) {
-    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(0.66f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0D1424))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            itemsIndexed(items, key = { _, e -> e.id }) { idx, entry ->
-                val isSel = entry.id == selectedId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSel) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.03f))
-                        .border(1.dp, if (isSel) accent else Color.Transparent, RoundedCornerShape(8.dp))
-                        .combinedClickable(
-                            onClick = { onSelect(entry) },
-                            onDoubleClick = { onLoad(entry) }
-                        )
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = String.format("%02d", idx + 1),
-                        color = if (isSel) accent else Color(0xFF64748B),
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = entry.title,
-                        color = Color.White,
-                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = if (entry.favorite) "★" else "☆",
-                        color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                        fontSize = 16.sp,
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
-                    )
-                }
-            }
-        }
+enum class LatencyMode(val label: String) {
+    LOW_LATENCY("Baixa Latência"),
+    EXCLUSIVE("Exclusivo"),
+    BALANCED("Balanceado")
+}
 
-        Column(
-            modifier = Modifier
-                .weight(0.34f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF10192D), Color(0xFF0A101D))))
-                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("INSTRUMENTO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = selectedEntry?.title ?: "Selecione um timbre",
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (selectedEntry != null) {
-                    val mb = selectedEntry.sizeBytes / (1024f * 1024f)
-                    Text(
-                        text = String.format("Tamanho: %.1f MB", mb),
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = "Dica: toque 2x na lista ou clique abaixo para carregar no canal ativo.",
-                        color = Color(0xFF64748B),
-                        fontSize = 11.sp
-                    )
+data class AudioMidiConfig(
+    val sampleRate: Int = 48000,
+    val bufferFrames: Int = 256,
+    val latencyMode: LatencyMode = LatencyMode.LOW_LATENCY,
+    val midiChannelFilter: Int = 0, // 0 = OMNI, 1..16 = canal específico
+    val transposeSemitones: Int = 0, // -12..+12
+    val velocityCurve: VelocityCurve = VelocityCurve.NORMAL,
+    val xrunsCount: Int = 0
+)
+
+class MainActivity : ComponentActivity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var midiManager: MidiManager? = null
+    private val openDevices = mutableListOf<MidiDevice>()
+    private val openPorts = mutableListOf<MidiOutputPort>()
+    private var engineReady = false
+    private var pendingPickLayer = 0
+    private val layersState = mutableStateListOf<LayerUiState>()
+    private val selectedLayerState = mutableIntStateOf(0)
+    private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
+    private val audioStatusState = mutableStateOf("Audio: iniciando")
+    private val themeIdState = mutableStateOf(StageThemeId.NEON)
+    private val audioMidiConfigState = mutableStateOf(AudioMidiConfig())
+    private val prefs by lazy {
+        getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
+    }
+
+    private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
+        val v = (rawVel.coerceIn(1, 127) / 127.0)
+        val curved = when (curve) {
+            VelocityCurve.SOFT -> Math.pow(v, 0.72)
+            VelocityCurve.NORMAL -> v
+            VelocityCurve.HARD -> Math.pow(v, 1.38)
+        }
+        return (curved * 127.0).toInt().coerceIn(1, 127)
+    }
+
+    private val midiReceiver = object : MidiReceiver() {
+        override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+            if (count <= 0) return
+            val status = msg[offset].toInt() and 0xFF
+            val cmd = status and 0xF0
+            val channel = (status and 0x0F) + 1
+            val cfg = audioMidiConfigState.value
+            if (cfg.midiChannelFilter in 1..16 && channel != cfg.midiChannelFilter) return
+
+            val d1 = if (offset + 1 < offset + count) (msg[offset + 1].toInt() and 0x7F) else 0
+            val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
+            when (cmd) {
+                0x90 -> {
+                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    if (d2 == 0) nativeNoteOff(note) else nativeNoteOn(note, applyVelocityCurve(d2, cfg.velocityCurve))
                 }
-            }
-            if (selectedEntry != null) {
-                Button(
-                    onClick = { onLoad(selectedEntry) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black)
-                ) {
-                    Text("CARREGAR NO PALCO", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                0x80 -> {
+                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    nativeNoteOff(note)
+                }
+                0xB0 -> {
+                    when (d1) {
+                        64 -> nativeSetSustain(d2 >= 64)
+                        7 -> {
+                            val layer = selectedLayerState.intValue
+                            val vol = d2 / 127f
+                            nativeSetLayerVolume(layer, vol)
+                            mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                        }
+                        120, 123 -> nativeAllNotesOff()
+                    }
+                }
+                0xC0 -> {
+                    val layer = selectedLayerState.intValue
+                    mainHandler.post { applyPresetToLayer(layer, d1) }
                 }
             }
         }
     }
-}
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DigitalDeskVisor(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    accent: Color,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoad: (SoundFontEntry) -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(items, key = { it.id }) { entry ->
-            val isSel = entry.id == selectedId
-            val mb = entry.sizeBytes / (1024f * 1024f)
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSel) Color(0xFF14223A) else Color(0xFF0E1626))
-                    .border(if (isSel) 2.dp else 1.dp, if (isSel) accent else Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                    .combinedClickable(
-                        onClick = { onSelect(entry) },
-                        onDoubleClick = { onLoad(entry) }
-                    )
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isSel) accent else Color(0xFF334155))
-                    )
-                    Text(
-                        text = if (entry.favorite) "★" else "☆",
-                        color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
-                    )
+    private val deviceCallback = object : MidiManager.DeviceCallback() {
+        override fun onDeviceAdded(device: MidiDeviceInfo) {
+            openMidiDevice(device)
+        }
+
+        override fun onDeviceRemoved(device: MidiDeviceInfo) {
+            refreshMidiDevices()
+        }
+    }
+
+    private val pickSf2Launcher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val layer = pendingPickLayer
+        updateLayer(layer) { it.copy(presetName = "Importando SF2...") }
+        ioScope.launch {
+            val copiedPath = runCatching {
+                Sf2Storage.copyUriToLayerSf2(this@MainActivity, uri, layer)
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (copiedPath != null && File(copiedPath).exists() && File(copiedPath).length() > 0L) {
+                    loadSf2IntoLayer(layer, copiedPath, 0)
+                } else {
+                    updateLayer(layer) { it.copy(presetName = "Falha ao abrir SF2", presetCount = 0) }
                 }
-                Text(
-                    text = entry.title,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = String.format("%.1f MB • SF2", mb),
-                    color = accent.copy(alpha = 0.8f),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
             }
         }
     }
-}
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun VintageRackVisor(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    accent: Color,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoad: (SoundFontEntry) -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit
-) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        itemsIndexed(items, key = { _, e -> e.id }) { idx, entry ->
-            val isSel = entry.id == selectedId
-            val mb = entry.sizeBytes / (1024f * 1024f)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) Color(0xFF2B2118) else Color(0xFF1D1815))
-                    .border(1.dp, if (isSel) accent else Color(0xFF3D3128), RoundedCornerShape(4.dp))
-                    .combinedClickable(
-                        onClick = { onSelect(entry) },
-                        onDoubleClick = { onLoad(entry) }
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 6.dp, height = 18.dp)
-                        .background(if (isSel) accent else Color(0xFF47392E))
-                )
-                Text(
-                    text = String.format("RACK %02d", idx + 1),
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = entry.title,
-                    color = Color(0xFFFEF3E7),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = String.format("%.1f MB", mb),
-                    color = Color(0xFFBBA590),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
-                )
-                Text(
-                    text = if (entry.favorite) "★" else "☆",
-                    color = if (entry.favorite) accent else Color(0xFF786658),
-                    fontSize = 16.sp,
-                    modifier = Modifier.clickable { onToggleFavorite(entry) }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RetroLcdVisor(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    accent: Color,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoad: (SoundFontEntry) -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF1A2F1C))
-            .border(2.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-            .padding(10.dp)
-    ) {
-        Text(
-            text = "=== SOUND ROM BANK // TOTAL:${items.size} ===",
-            color = accent,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        audioMidiConfigState.value = AudioMidiConfig(
+            sampleRate = prefs.getInt("cfg_sr", 48000),
+            bufferFrames = prefs.getInt("cfg_buf", 256),
+            latencyMode = runCatching {
+                LatencyMode.valueOf(prefs.getString("cfg_lat", LatencyMode.LOW_LATENCY.name) ?: "")
+            }.getOrDefault(LatencyMode.LOW_LATENCY),
+            midiChannelFilter = prefs.getInt("cfg_midi_ch", 0),
+            transposeSemitones = prefs.getInt("cfg_transpose", 0),
+            velocityCurve = runCatching {
+                VelocityCurve.valueOf(prefs.getString("cfg_vel", VelocityCurve.NORMAL.name) ?: "")
+            }.getOrDefault(VelocityCurve.NORMAL),
+            xrunsCount = prefs.getInt("cfg_xruns", 0)
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            itemsIndexed(items, key = { _, e -> e.id }) { idx, entry ->
-                val isSel = entry.id == selectedId
-                val mb = entry.sizeBytes / (1024f * 1024f)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isSel) accent else Color.Transparent)
-                        .combinedClickable(
-                            onClick = { onSelect(entry) },
-                            onDoubleClick = { onLoad(entry) }
+
+        repeat(4) { idx ->
+            val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
+            val vol = prefs.getFloat("l${idx}_vol", 0.85f)
+            val pan = prefs.getFloat("l${idx}_pan", 0.5f)
+            val cutoff = prefs.getFloat("l${idx}_cutoff", 0.85f)
+            val resonance = prefs.getFloat("l${idx}_res", 0.15f)
+            val reverb = prefs.getFloat("l${idx}_reverb", 0.25f)
+            val chorus = prefs.getFloat("l${idx}_chorus", 0.15f)
+            val preset = prefs.getInt("l${idx}_preset", 0)
+            val savedPath = prefs.getString("l${idx}_path", null)?.takeIf { File(it).exists() }
+            layersState.add(
+                LayerUiState(
+                    index = idx,
+                    enabled = enabled,
+                    volume = vol,
+                    pan = pan,
+                    cutoff = cutoff,
+                    resonance = resonance,
+                    reverb = reverb,
+                    chorus = chorus,
+                    presetIndex = preset,
+                    sf2Path = savedPath,
+                    presetName = if (savedPath != null) "Carregando..." else "Sem SF2"
+                )
+            )
+        }
+        val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
+        themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
+        engineReady = nativeInitEngine()
+        val cfg = audioMidiConfigState.value
+        audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
+        layersState.forEach { state ->
+            nativeSetLayerEnabled(state.index, state.enabled)
+            nativeSetLayerVolume(state.index, state.volume)
+            if (state.sf2Path != null && engineReady) {
+                loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
+            }
+        }
+        setupMidi()
+
+        setContent {
+            val palette = StageThemes.byId(themeIdState.value)
+            val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
+            val scope = rememberCoroutineScope()
+            var libraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
+            var selectedLibraryId by remember { mutableStateOf<String?>(null) }
+            var showLibrarySheet by remember { mutableStateOf(false) }
+            var showAudioMidiSheet by remember { mutableStateOf(false) }
+            var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
+            var keyboardPreset by remember {
+                val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
+                mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
+            }
+            var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
+            var showKnobsRack by remember { mutableStateOf(true) }
+
+            fun refreshLibrary() {
+                scope.launch {
+                    libraryItems = runCatching { sfLibrary.listAll() }.getOrDefault(emptyList())
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                runCatching { sfLibrary.scanDownloadsSf2() }
+                refreshLibrary()
+            }
+
+            TeclasTmTheme(palette = palette) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = palette.bg
+                ) {
+                    val ctx = LocalContext.current
+                    var libraryLayer by remember { mutableStateOf<Int?>(null) }
+                    var pendingUpdate by remember { mutableStateOf<RemoteUpdateInfo?>(null) }
+
+                    LaunchedEffect(Unit) {
+                        val currentCode = getCurrentVersionCode(ctx)
+                        val remote = fetchRemoteUpdate(
+                            "https://raw.githubusercontent.com/Tiagoimpo/TECLAS-TM/main/version.json"
                         )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        if (remote != null && remote.versionCode > currentCode && remote.apkUrl.isNotBlank()) {
+                            pendingUpdate = remote
+                        }
+                    }
+
+                    pendingUpdate?.let { info ->
+                        AlertDialog(
+                            onDismissRequest = { pendingUpdate = null },
+                            title = { Text("Atualização disponível (${info.versionName})") },
+                            text = { Text(info.notes.ifBlank { "Deseja baixar e instalar a versão mais recente?" }) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    pendingUpdate = null
+                                    startApkDownload(ctx, info.apkUrl, "TECLAS-TM-${info.versionName}.apk")
+                                }) { Text("Atualizar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { pendingUpdate = null }) { Text("Depois") }
+                            }
+                        )
+                    }
+
+                    if (showAudioMidiSheet) {
+                        AudioMidiConfigSheet(
+                            config = audioMidiConfigState.value,
+                            midiStatus = midiStatusState.value,
+                            palette = palette,
+                            onSave = { updated ->
+                                audioMidiConfigState.value = updated
+                                prefs.edit()
+                                    .putInt("cfg_sr", updated.sampleRate)
+                                    .putInt("cfg_buf", updated.bufferFrames)
+                                    .putString("cfg_lat", updated.latencyMode.name)
+                                    .putInt("cfg_midi_ch", updated.midiChannelFilter)
+                                    .putInt("cfg_transpose", updated.transposeSemitones)
+                                    .putString("cfg_vel", updated.velocityCurve.name)
+                                    .putInt("cfg_xruns", updated.xrunsCount)
+                                    .apply()
+                                audioStatusState.value = if (engineReady) {
+                                    "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
+                                } else {
+                                    "Audio: ERRO"
+                                }
+                            },
+                            onRescanMidi = { refreshMidiDevices() },
+                            onPanicMidi = { nativeAllNotesOff() },
+                            onClose = { showAudioMidiSheet = false }
+                        )
+                    }
+
+                    if (showLibrarySheet) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            SoundFontLibrarySheet(
+                                items = libraryItems,
+                                selectedId = selectedLibraryId,
+                                onScanDownloads = {
+                                    scope.launch {
+                                        runCatching { sfLibrary.scanDownloadsSf2() }
+                                        refreshLibrary()
+                                    }
+                                },
+                                onPickFile = {
+                                    showLibrarySheet = false
+                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                },
+                                onToggleFavorite = { entry ->
+                                    scope.launch {
+                                        runCatching { sfLibrary.toggleFavorite(entry.id) }
+                                        refreshLibrary()
+                                    }
+                                },
+                                onSelect = { entry ->
+                                    selectedLibraryId = entry.id
+                                },
+                                onLoadAndReturn = { entry ->
+                                    selectedLibraryId = entry.id
+                                    val targetLayer = selectedLayerState.intValue
+                                    scope.launch {
+                                        runCatching { sfLibrary.markUsed(entry.id) }
+                                        loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                        refreshLibrary()
+                                    }
+                                    showLibrarySheet = false
+                                },
+                                onClose = { showLibrarySheet = false }
+                            )
+                        }
+                    }
+
+                    libraryLayer?.let { idx ->
+                        val targetLayer = layersState.getOrNull(idx)
+                        if (targetLayer != null) {
+                            Sf2LibraryDialog(
+                                layerIndex = idx,
+                                layer = targetLayer,
+                                palette = palette,
+                                onDismiss = { libraryLayer = null },
+                                onPickNewSf2 = {
+                                    libraryLayer = null
+                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                },
+                                onOpenLibrarySheet = {
+                                    libraryLayer = null
+                                    refreshLibrary()
+                                    showLibrarySheet = true
+                                },
+                                onPreviewPreset = { presetIdx ->
+                                    runCatching { nativeSetLayerPreset(idx, presetIdx) }
+                                },
+                                onApplyPreset = { presetIdx ->
+                                    applyPresetToLayer(idx, presetIdx)
+                                }
+                            )
+                        }
+                    }
+
+                    StageScreen(
+                        palette = palette,
+                        onSelectTheme = { id ->
+                            themeIdState.value = id
+                            prefs.edit().putString("theme_id", id.name).apply()
+                        },
+                        audioStatus = audioStatusState.value,
+                        midiStatus = midiStatusState.value,
+                        selectedLayer = selectedLayerState.intValue,
+                        layers = layersState,
+                        masterVolume = masterVolume,
+                        onMasterVolumeChange = { vol ->
+                            masterVolume = vol
+                            prefs.edit().putFloat("master_vol", vol).apply()
+                            layersState.forEach { l ->
+                                if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
+                            }
+                        },
+                        keyboardPreset = keyboardPreset,
+                        onSelectKeyboardPreset = { preset ->
+                            keyboardPreset = preset
+                            prefs.edit().putString("kb_preset", preset.name).apply()
+                        },
+                        splitMode = splitMode,
+                        onToggleSplitMode = {
+                            splitMode = !splitMode
+                            prefs.edit().putBoolean("split_mode", splitMode).apply()
+                        },
+                        showKnobsRack = showKnobsRack,
+                        onToggleKnobsRack = { showKnobsRack = !showKnobsRack },
+                        onOpenLibrary = {
+                            refreshLibrary()
+                            showLibrarySheet = true
+                        },
+                        onOpenAudioMidi = { showAudioMidiSheet = true },
+                        onSelectLayer = { selectedLayerState.intValue = it },
+                        onToggleLayer = { idx, enabled ->
+                            nativeSetLayerEnabled(idx, enabled)
+                            prefs.edit().putBoolean("l${idx}_enabled", enabled).apply()
+                            updateLayer(idx) { it.copy(enabled = enabled) }
+                        },
+                        onVolumeChange = { idx, vol ->
+                            nativeSetLayerVolume(idx, vol * masterVolume)
+                            prefs.edit().putFloat("l${idx}_vol", vol).apply()
+                            updateLayer(idx) { it.copy(volume = vol) }
+                        },
+                        onUpdateKnob = { idx, kind, value ->
+                            updateLayer(idx) { layer ->
+                                when (kind) {
+                                    "pan" -> {
+                                        prefs.edit().putFloat("l${idx}_pan", value).apply()
+                                        layer.copy(pan = value)
+                                    }
+                                    "cutoff" -> {
+                                        prefs.edit().putFloat("l${idx}_cutoff", value).apply()
+                                        layer.copy(cutoff = value)
+                                    }
+                                    "res" -> {
+                                        prefs.edit().putFloat("l${idx}_res", value).apply()
+                                        layer.copy(resonance = value)
+                                    }
+                                    "reverb" -> {
+                                        prefs.edit().putFloat("l${idx}_reverb", value).apply()
+                                        layer.copy(reverb = value)
+                                    }
+                                    else -> {
+                                        prefs.edit().putFloat("l${idx}_chorus", value).apply()
+                                        layer.copy(chorus = value)
+                                    }
+                                }
+                            }
+                        },
+                        onPickSf2 = { idx ->
+                            pendingPickLayer = idx
+                            libraryLayer = idx
+                        },
+                        onStepPreset = { idx, delta ->
+                            val current = layersState.getOrNull(idx) ?: return@StageScreen
+                            if (current.presetCount > 0) {
+                                val next = (current.presetIndex + delta + current.presetCount) % current.presetCount
+                                applyPresetToLayer(idx, next)
+                            }
+                        },
+                        onPanic = { nativeAllNotesOff() },
+                        onTestNote = { note, down ->
+                            val cfg = audioMidiConfigState.value
+                            val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
+                            if (down) {
+                                if (splitMode) {
+                                    val splitNote = keyboardPreset.startNote + 14
+                                    if (note < splitNote) {
+                                        nativeSetLayerEnabled(0, true)
+                                        nativeSetLayerEnabled(1, false)
+                                    } else {
+                                        nativeSetLayerEnabled(0, false)
+                                        nativeSetLayerEnabled(1, true)
+                                    }
+                                }
+                                nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
+                            } else {
+                                nativeNoteOff(transposed)
+                                if (splitMode) {
+                                    nativeSetLayerEnabled(0, layersState.getOrNull(0)?.enabled ?: true)
+                                    nativeSetLayerEnabled(1, layersState.getOrNull(1)?.enabled ?: true)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AudioMidiConfigSheet(
+        config: AudioMidiConfig,
+        midiStatus: String,
+        palette: StagePalette,
+        onSave: (AudioMidiConfig) -> Unit,
+        onRescanMidi: () -> Unit,
+        onPanicMidi: () -> Unit,
+        onClose: () -> Unit
+    ) {
+        var draft by remember(config) { mutableStateOf(config) }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.bg.copy(alpha = 0.98f))
+                .navigationBarsPadding()
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = String.format("%s %03d: %s", if (isSel) ">" else " ", idx + 1, entry.title),
-                        color = if (isSel) Color(0xFF0E1A0F) else accent,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        "CONFIGURAÇÃO ÁUDIO & MIDI PRO",
+                        color = palette.accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
                     )
+                    TextButton(onClick = onClose) {
+                        Text("FECHAR", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // ÁUDIO
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("MOTOR DE ÁUDIO (OBOE / DSP)", color = palette.accentSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(44100, 48000).forEach { sr ->
+                            MiniBtn(
+                                text = "${sr / 1000} kHz",
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(sampleRate = sr) }
+                        }
+                        listOf(128, 256, 512).forEach { buf ->
+                            MiniBtn(
+                                text = "$buf buf",
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(bufferFrames = buf) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LatencyMode.entries.forEach { mode ->
+                            val active = draft.latencyMode == mode
+                            MiniBtn(
+                                text = if (active) "✓ ${mode.label}" else mode.label,
+                                palette = palette,
+                                enabled = true
+                            ) { draft = draft.copy(latencyMode = mode) }
+                        }
+                    }
                     Text(
-                        text = String.format("%.1fM %s", mb, if (entry.favorite) "*" else " "),
-                        color = if (isSel) Color(0xFF0E1A0F) else accent.copy(alpha = 0.8f),
+                        text = "XRuns/Underruns: ${draft.xrunsCount} • Perfil: ${draft.sampleRate} Hz / ${draft.bufferFrames} frames",
+                        color = palette.textMuted,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
+                        fontSize = 11.sp
                     )
                 }
+
+                // MIDI
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("CONTROLADOR MIDI & PALCO", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(midiStatus, color = palette.textPrimary, fontSize = 12.sp)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Canal:", color = palette.textMuted, fontSize = 12.sp)
+                        MiniBtn(
+                            text = if (draft.midiChannelFilter == 0) "✓ OMNI" else "OMNI",
+                            palette = palette,
+                            enabled = true
+                        ) { draft = draft.copy(midiChannelFilter = 0) }
+                        MiniBtn("-", palette, true) {
+                            val next = if (draft.midiChannelFilter <= 1) 0 else draft.midiChannelFilter - 1
+                            draft = draft.copy(midiChannelFilter = next)
+                        }
+                        Text(
+                            text = if (draft.midiChannelFilter == 0) "OMNI" else "CH ${draft.midiChannelFilter}",
+                            color = palette.accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        MiniBtn("+", palette, true) {
+                            val next = (draft.midiChannelFilter + 1).coerceAtMost(16)
+                            draft = draft.copy(midiChannelFilter = next)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Transposição:", color = palette.textMuted, fontSize = 12.sp)
+                        MiniBtn("-1", palette, true) {
+                            draft = draft.copy(transposeSemitones = (draft.transposeSemitones - 1).coerceIn(-12, 12))
+                        }
+                        Text("${draft.transposeSemitones} st", color = palette.textPrimary, fontFamily = FontFamily.Monospace)
+                        MiniBtn("+1", palette, true) {
+                            draft = draft.copy(transposeSemitones = (draft.transposeSemitones + 1).coerceIn(-12, 12))
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Velocidade:", color = palette.textMuted, fontSize = 12.sp)
+                        VelocityCurve.entries.forEach { curve ->
+                            val active = draft.velocityCurve == curve
+                            MiniBtn(if (active) "✓ ${curve.label}" else curve.label, palette, true) {
+                                draft = draft.copy(velocityCurve = curve)
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onRescanMidi) { Text("Reescanear USB/OTG") }
+                        OutlinedButton(onClick = onPanicMidi) { Text("MIDI Panic") }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onClose) { Text("Cancelar") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        onSave(draft)
+                        onClose()
+                    }) { Text("Aplicar & Salvar") }
+                }
+            }
+        }
+    }
+
+    private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
+        if (layer !in layersState.indices || path.isBlank()) return
+        val file = File(path)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            updateLayer(layer) { it.copy(presetName = "SF2 ausente", presetCount = 0) }
+            return
+        }
+        val ok = runCatching { nativeLoadSoundFont(layer, path, presetIndex) }.getOrDefault(false)
+        if (!ok) {
+            updateLayer(layer) { it.copy(presetName = "Erro SF2", presetCount = 0) }
+            return
+        }
+        val count = runCatching { nativeGetPresetCount(layer) }.getOrDefault(0).coerceAtLeast(0)
+        val safeIdx = if (count > 0) presetIndex.coerceIn(0, count - 1) else 0
+        val name = if (count > 0) {
+            runCatching { nativeGetPresetName(layer, safeIdx) }.getOrDefault("").ifBlank { "Preset $safeIdx" }
+        } else {
+            "Sem presets"
+        }
+        if (persist) {
+            prefs.edit()
+                .putString("l${layer}_path", path)
+                .putInt("l${layer}_preset", safeIdx)
+                .apply()
+        }
+        updateLayer(layer) {
+            it.copy(
+                sf2Path = path,
+                presetIndex = safeIdx,
+                presetCount = count,
+                presetName = name
+            )
+        }
+    }
+
+    private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
+        val current = layersState.getOrNull(layer) ?: return
+        if (current.presetCount <= 0) return
+        val safeIdx = presetIndex.coerceIn(0, current.presetCount - 1)
+        nativeSetLayerPreset(layer, safeIdx)
+        val name = nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" }
+        prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
+        updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
+    }
+
+    private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
+        if (index in layersState.indices) {
+            layersState[index] = transform(layersState[index])
+        }
+    }
+
+    private fun setupMidi() {
+        val mgr = getSystemService(Context.MIDI_SERVICE) as? MidiManager ?: return
+        midiManager = mgr
+        mgr.registerDeviceCallback(
+            MidiManager.TRANSPORT_MIDI_BYTE_STREAM,
+            { cmd -> mainHandler.post(cmd) },
+            deviceCallback
+        )
+        refreshMidiDevices()
+    }
+
+    private fun refreshMidiDevices() {
+        val mgr = midiManager ?: return
+        closeMidiResources()
+        val infos = mgr.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+        if (infos.isEmpty()) {
+            midiStatusState.value = "MIDI: aguardando USB/OTG"
+            return
+        }
+        infos.forEach { openMidiDevice(it) }
+    }
+
+    private fun openMidiDevice(info: MidiDeviceInfo) {
+        val mgr = midiManager ?: return
+        if (info.outputPortCount <= 0) return
+        mgr.openDevice(info, { device ->
+            if (device == null) return@openDevice
+            openDevices.add(device)
+            val port = device.openOutputPort(0)
+            if (port != null) {
+                openPorts.add(port)
+                port.connect(midiReceiver)
+            }
+            val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Teclado MIDI"
+            mainHandler.post { midiStatusState.value = "MIDI conectado: $name" }
+        }, mainHandler)
+    }
+
+    private fun closeMidiResources() {
+        openPorts.forEach { runCatching { it.close() } }
+        openPorts.clear()
+        openDevices.forEach { runCatching { it.close() } }
+        openDevices.clear()
+    }
+
+    override fun onDestroy() {
+        nativeAllNotesOff()
+        midiManager?.unregisterDeviceCallback(deviceCallback)
+        closeMidiResources()
+        super.onDestroy()
+    }
+
+    external fun nativeInitEngine(): Boolean
+    external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
+    external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
+    external fun nativeSetLayerVolume(layer: Int, volume: Float)
+    external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
+    external fun nativeSetSustain(down: Boolean)
+    external fun nativeNoteOn(note: Int, velocity: Int)
+    external fun nativeNoteOff(note: Int)
+    external fun nativeAllNotesOff()
+    external fun nativeGetPresetCount(layer: Int): Int
+    external fun nativeGetPresetName(layer: Int, index: Int): String
+
+    companion object {
+        init {
+            System.loadLibrary("teclastm")
+        }
+    }
+}
+
+private fun getCurrentVersionCode(context: Context): Long {
+    return runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    }.getOrDefault(0L)
+}
+
+@Composable
+private fun StageScreen(
+    palette: StagePalette,
+    onSelectTheme: (StageThemeId) -> Unit,
+    audioStatus: String,
+    midiStatus: String,
+    selectedLayer: Int,
+    layers: List<LayerUiState>,
+    masterVolume: Float,
+    onMasterVolumeChange: (Float) -> Unit,
+    keyboardPreset: KeyboardPreset,
+    onSelectKeyboardPreset: (KeyboardPreset) -> Unit,
+    splitMode: Boolean,
+    onToggleSplitMode: () -> Unit,
+    showKnobsRack: Boolean,
+    onToggleKnobsRack: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenAudioMidi: () -> Unit,
+    onSelectLayer: (Int) -> Unit,
+    onToggleLayer: (Int, Boolean) -> Unit,
+    onVolumeChange: (Int, Float) -> Unit,
+    onUpdateKnob: (Int, String, Float) -> Unit,
+    onPickSf2: (Int) -> Unit,
+    onStepPreset: (Int, Int) -> Unit,
+    onPanic: () -> Unit,
+    onTestNote: (Int, Boolean) -> Unit
+) {
+    val activeLayer = layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ThemeExpandButton(current = palette.id, palette = palette, onSelect = onSelectTheme)
+            MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
+            MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
+            KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
+            MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
+            MiniBtn(if (showKnobsRack) "KNOBS" else "FADERS", palette, true, onToggleKnobsRack)
+            Spacer(modifier = Modifier.weight(1f))
+            Text(text = audioStatus, color = palette.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            MiniBtn("PANIC", palette, true, onPanic)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(if (showKnobsRack) 0.42f else 0.48f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            layers.take(4).forEachIndexed { idx, layer ->
+                MixerChannelColumn(
+                    layer = layer,
+                    isSelected = idx == selectedLayer,
+                    palette = palette,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onSelect = { onSelectLayer(idx) },
+                    onToggle = { onToggleLayer(idx, !layer.enabled) },
+                    onVolume = { vol -> onVolumeChange(idx, vol) },
+                    onPickSf2 = { onPickSf2(idx) },
+                    onStepPreset = { delta -> onStepPreset(idx, delta) }
+                )
+            }
+            MasterFaderColumn(
+                value = masterVolume,
+                palette = palette,
+                modifier = Modifier.width(68.dp).fillMaxHeight(),
+                onValueChange = onMasterVolumeChange
+            )
+        }
+
+        if (showKnobsRack && activeLayer != null) {
+            KnobsConsoleBar(
+                layer = activeLayer,
+                palette = palette,
+                onKnobChange = { kind, valFloat -> onUpdateKnob(activeLayer.index, kind, valFloat) }
+            )
+        }
+
+        TeclasPianoSection(
+            palette = palette,
+            onNoteOn = { note, _ -> onTestNote(note, true) },
+            onNoteOff = { note -> onTestNote(note, false) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(if (showKnobsRack) 0.44f else 0.52f),
+            startMidiNote = keyboardPreset.startNote,
+            whiteKeyCount = keyboardPreset.whiteKeys,
+            splitEnabled = splitMode
+        )
+
+        Text(
+            text = midiStatus,
+            color = palette.textMuted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun KnobsConsoleBar(
+    layer: LayerUiState,
+    palette: StagePalette,
+    onKnobChange: (String, Float) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "L${layer.index + 1}",
+            color = palette.accent,
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.labelMedium
+        )
+        RotaryKnob("PAN", layer.pan, palette.accentSecondary, palette) { onKnobChange("pan", it) }
+        RotaryKnob("CUT", layer.cutoff, palette.accent, palette) { onKnobChange("cutoff", it) }
+        RotaryKnob("RES", layer.resonance, palette.border, palette) { onKnobChange("res", it) }
+        RotaryKnob("REV", layer.reverb, palette.accent, palette) { onKnobChange("reverb", it) }
+        RotaryKnob("CHO", layer.chorus, palette.accentSecondary, palette) { onKnobChange("chorus", it) }
+    }
+}
+
+@Composable
+private fun RotaryKnob(
+    label: String,
+    value: Float,
+    accent: Color,
+    palette: StagePalette,
+    onChange: (Float) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.pointerInput(label) {
+            detectVerticalDragGestures { change, dragAmount ->
+                change.consume()
+                val next = (value - dragAmount / 120f).coerceIn(0f, 1f)
+                onChange(next)
+            }
+        }
+    ) {
+        Canvas(modifier = Modifier.size(34.dp)) {
+            val sweep = 240f
+            val startAngle = 150f
+            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(
+                color = palette.surfaceAlt,
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = false,
+                style = stroke
+            )
+            drawArc(
+                color = accent,
+                startAngle = startAngle,
+                sweepAngle = sweep * value.coerceIn(0f, 1f),
+                useCenter = false,
+                style = stroke
+            )
+            val rad = Math.toRadians((startAngle + sweep * value).toDouble())
+            val r = size.minDimension * 0.34f
+            drawLine(
+                color = Color.White,
+                start = center,
+                end = Offset(center.x + (kotlin.math.cos(rad) * r).toFloat(), center.y + (kotlin.math.sin(rad) * r).toFloat()),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        Text(label, color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun MasterFaderColumn(
+    value: Float,
+    palette: StagePalette,
+    modifier: Modifier,
+    onValueChange: (Float) -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceAlt)
+            .border(1.dp, palette.accentSecondary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("MST", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
+        VerticalFader(
+            value = value,
+            accent = palette.accentSecondary,
+            glow = palette.glow,
+            trackColor = palette.bg,
+            onValueChange = onValueChange,
+            height = 120.dp
+        )
+        Text("${(value * 100).toInt()}%", color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun KeyboardPresetButton(
+    current: KeyboardPreset,
+    palette: StagePalette,
+    onSelect: (KeyboardPreset) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        MiniBtn(current.label, palette, true) { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.surface
+        ) {
+            KeyboardPreset.entries.forEach { preset ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (preset == current) "✓ ${preset.label}" else preset.label,
+                            color = if (preset == current) palette.accent else palette.textPrimary
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(preset)
+                    }
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StagePadsVisor(
-    items: List<SoundFontEntry>,
-    selectedId: String?,
-    accent: Color,
-    onSelect: (SoundFontEntry) -> Unit,
-    onLoad: (SoundFontEntry) -> Unit,
-    onToggleFavorite: (SoundFontEntry) -> Unit
+private fun MixerChannelColumn(
+    layer: LayerUiState,
+    isSelected: Boolean,
+    palette: StagePalette,
+    modifier: Modifier,
+    onSelect: () -> Unit,
+    onToggle: () -> Unit,
+    onVolume: (Float) -> Unit,
+    onPickSf2: () -> Unit,
+    onStepPreset: (Int) -> Unit
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) palette.surfaceAlt else palette.surface)
+            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable { onSelect() }
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        items(items, key = { it.id }) { entry ->
-            val isSel = entry.id == selectedId
-            val mb = entry.sizeBytes / (1024f * 1024f)
+        Text(
+            "L${layer.index + 1}",
+            color = if (isSelected) palette.accent else palette.textPrimary,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (layer.enabled) palette.accentSecondary.copy(alpha = 0.25f) else palette.bg)
+                .border(1.dp, if (layer.enabled) palette.accentSecondary else palette.border, RoundedCornerShape(6.dp))
+                .clickable { onToggle() }
+                .padding(vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (layer.enabled) "ON" else "MUTE",
+                color = if (layer.enabled) palette.accentSecondary else palette.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VerticalFader(
+                value = layer.volume,
+                accent = palette.accent,
+                glow = palette.glow,
+                trackColor = palette.bg,
+                onValueChange = onVolume,
+                height = 110.dp
+            )
+            LedMeter(
+                level = if (layer.enabled) layer.volume else 0f,
+                accent = palette.accentSecondary,
+                danger = palette.danger,
+                height = 110.dp
+            )
+        }
+        Text(
+            text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
+            color = palette.textMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Text(
+            text = layer.presetName,
+            color = palette.textPrimary,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+            MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.accent.copy(alpha = 0.2f))
+                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
+                .clickable { onPickSf2() }
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("SF2", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun VerticalFader(
+    value: Float,
+    accent: Color,
+    glow: Color,
+    trackColor: Color,
+    onValueChange: (Float) -> Unit,
+    height: Dp
+) {
+    Box(
+        modifier = Modifier
+            .width(34.dp)
+            .height(height)
+            .clip(RoundedCornerShape(8.dp))
+            .background(trackColor)
+            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    val delta = -dragAmount / size.height.coerceAtLeast(1)
+                    onValueChange((value + delta).coerceIn(0f, 1f))
+                }
+            },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(value.coerceIn(0.02f, 1f))
+                .background(Brush.verticalGradient(listOf(accent, glow)))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .align(Alignment.BottomCenter)
+                .offset(y = -(height * value.coerceIn(0f, 1f)).coerceAtMost(height - 8.dp))
+                .background(Color.White)
+        )
+    }
+}
+
+@Composable
+private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
+    val segments = 12
+    val lit = (level * segments).toInt().coerceIn(0, segments)
+    Column(
+        modifier = Modifier.height(height),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        for (i in segments downTo 1) {
+            val color = when {
+                i > lit -> Color.DarkGray.copy(alpha = 0.35f)
+                i >= 11 -> danger
+                i >= 8 -> accent
+                else -> Color(0xFF22C55E)
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSel) Brush.horizontalGradient(listOf(accent.copy(alpha = 0.35f), Color(0xFF1A102B)))
-                        else Brush.horizontalGradient(listOf(Color(0xFF12101F), Color(0xFF0C0B16)))
-                    )
-                    .border(if (isSel) 2.dp else 1.dp, if (isSel) accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .combinedClickable(
-                        onClick = { onSelect(entry) },
-                        onDoubleClick = { onLoad(entry) }
-                    )
-                    .padding(14.dp)
+                    .width(8.dp)
+                    .weight(1f)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (enabled) palette.surfaceAlt else palette.bg)
+            .border(1.dp, if (enabled) palette.accent.copy(alpha = 0.7f) else palette.border.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (enabled) palette.textPrimary else palette.textMuted,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun ThemeExpandButton(
+    current: StageThemeId,
+    palette: StagePalette,
+    onSelect: (StageThemeId) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surface,
+            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.75f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.align(Alignment.CenterStart).padding(end = 28.dp)) {
-                    Text(
-                        text = entry.title,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = String.format("%.1f MB • toque 2x p/ tocar", mb),
-                        color = accent.copy(alpha = 0.85f),
-                        fontSize = 11.sp
-                    )
-                }
-                Text(
-                    text = if (entry.favorite) "★" else "☆",
-                    color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                    fontSize = 20.sp,
-                    modifier = Modifier.align(Alignment.TopEnd).clickable { onToggleFavorite(entry) }
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent)
                 )
+                Text(
+                    text = current.label,
+                    color = palette.textPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.surface
+        ) {
+            StageThemeId.entries.forEach { themeId ->
+                val selected = themeId == current
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (selected) "✓ ${themeId.label}" else themeId.label,
+                            color = if (selected) palette.accent else palette.textPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(themeId)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private data class RemoteUpdateInfo(
+    val versionCode: Long,
+    val versionName: String,
+    val apkUrl: String,
+    val notes: String
+)
+
+private suspend fun fetchRemoteUpdate(url: String): RemoteUpdateInfo? = withContext(Dispatchers.IO) {
+    try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val obj = JSONObject(raw)
+        RemoteUpdateInfo(
+            versionCode = obj.optLong("versionCode", 0L),
+            versionName = obj.optString("versionName", ""),
+            apkUrl = obj.optString("apkUrl", ""),
+            notes = obj.optString("notes", "")
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun startApkDownload(context: Context, apkUrl: String, fileName: String) {
+    val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+    val destFile = File(destDir, fileName)
+    if (destFile.exists()) runCatching { destFile.delete() }
+
+    val uri = runCatching { Uri.parse(apkUrl) }.getOrNull() ?: return
+    val request = DownloadManager.Request(uri)
+        .setTitle(fileName)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
+        .setAllowedOverMetered(true)
+        .setAllowedOverRoaming(true)
+
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+    val downloadId = runCatching { dm?.enqueue(request) }.getOrNull()
+
+    if (downloadId == null || downloadId <= 0L) {
+        openUrlInBrowser(context, apkUrl)
+        return
+    }
+
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (id != downloadId) return
+            runCatching { ctx.unregisterReceiver(this) }
+
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            val cursor = dm?.query(query)
+            var status = DownloadManager.STATUS_FAILED
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                }
+            }
+            if (status != DownloadManager.STATUS_SUCCESSFUL || !destFile.exists() || destFile.length() <= 0L) {
+                openUrlInBrowser(ctx, apkUrl)
+                return
+            }
+
+            val contentUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", destFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { ctx.startActivity(installIntent) }.onFailure { openUrlInBrowser(ctx, apkUrl) }
+        }
+    }
+    ContextCompat.registerReceiver(
+        context,
+        receiver,
+        IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+        ContextCompat.RECEIVER_EXPORTED
+    )
+}
+
+private fun openUrlInBrowser(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+@Composable
+private fun Sf2LibraryDialog(
+    layerIndex: Int,
+    layer: LayerUiState,
+    palette: StagePalette,
+    onDismiss: () -> Unit,
+    onPickNewSf2: () -> Unit,
+    onOpenLibrarySheet: () -> Unit,
+    onPreviewPreset: (Int) -> Unit,
+    onApplyPreset: (Int) -> Unit
+) {
+    val presetCount = layer.presetCount.coerceAtLeast(0)
+    var selectedIdx by remember(layerIndex, layer.presetIndex) {
+        mutableStateOf(layer.presetIndex.coerceAtLeast(0))
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
+                Text(
+                    text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
+                    color = palette.textMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenLibrarySheet) { Text("Livraria") }
+                    OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
+                    OutlinedButton(
+                        enabled = presetCount > 0,
+                        onClick = { onPreviewPreset(selectedIdx) }
+                    ) { Text("Prévia") }
+                }
+                if (presetCount == 0) {
+                    Text(
+                        text = if (layer.presetName.isNotBlank()) "Atual: ${layer.presetName}" else "Importe um arquivo .sf2 para listar os timbres.",
+                        color = palette.textMuted
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
+                        items(count = presetCount) { idx ->
+                            val active = idx == selectedIdx
+                            val label = if (idx == layer.presetIndex && layer.presetName.isNotBlank()) {
+                                "${idx + 1}. ${layer.presetName}"
+                            } else {
+                                "Preset ${idx + 1}"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedIdx = idx
+                                        onPreviewPreset(idx)
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) palette.accent else palette.textPrimary
+                                )
+                                if (active) Text("ATIVO", color = palette.accent)
+                            }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        enabled = presetCount > 0,
+                        onClick = {
+                            onApplyPreset(selectedIdx)
+                            onDismiss()
+                        }
+                    ) { Text("Selecionar no Fader") }
+                }
             }
         }
     }
