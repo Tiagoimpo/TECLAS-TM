@@ -345,32 +345,31 @@ private fun StageScreen(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Barra superior: seletor de temas (muda cor + formato)
-        LazyRow(
+        // Barra superior compacta: botao de tema expansivel + status + PANIC
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(StageThemeId.entries) { id ->
-                val active = id == palette.id
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(if (id.layout == StageLayoutMode.RACK_STRIPS) 4.dp else 999.dp))
-                        .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.surface)
-                        .border(
-                            width = if (active) 2.dp else 1.dp,
-                            color = if (active) palette.accent else palette.border.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(if (id.layout == StageLayoutMode.RACK_STRIPS) 4.dp else 999.dp)
-                        )
-                        .clickable { onSelectTheme(id) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = id.label,
-                        color = if (active) palette.accent else palette.textPrimary,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+            ThemeExpandButton(
+                current = palette.id,
+                palette = palette,
+                onSelect = onSelectTheme
+            )
+            Text(
+                text = if (audioReady) "Audio: OK" else "Audio: ...",
+                color = palette.textSecondary,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            MiniBtn(
+                text = "PANIC",
+                palette = palette,
+                enabled = true,
+                onClick = onPanic
+            )
+        }
             }
         }
         // Header de status + PANIC com glow
@@ -771,4 +770,69 @@ private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onCli
 }
 private fun mainHandlerPostOff(note: Int, onTestNote: (Int, Boolean) -> Unit) {
     Handler(Looper.getMainLooper()).postDelayed({ onTestNote(note, false) }, 260L)
+}
+
+
+@Composable
+private fun ThemeExpandButton(
+    current: StageThemeId,
+    palette: StagePalette,
+    onSelect: (StageThemeId) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surface,
+            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.75f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent)
+                )
+                Text(
+                    text = "TEMA: ${current.label}",
+                    color = palette.textPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (expanded) "▴" else "▾",
+                    color = palette.accent,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.surface
+        ) {
+            StageThemeId.entries.forEach { themeId ->
+                val selected = themeId == current
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (selected) "✓ ${themeId.label}" else themeId.label,
+                            color = if (selected) palette.accent else palette.textPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(themeId)
+                    }
+                )
+            }
+        }
+    }
 }
