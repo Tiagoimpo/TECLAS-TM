@@ -342,8 +342,8 @@ private fun StageScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Barra superior: seletor de temas (muda cor + formato)
         LazyRow(
@@ -490,7 +490,7 @@ private fun StageScreen(
             onNoteOff = { note -> onTestNote(note, false) },
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 110.dp, max = 160.dp)
+                .heightIn(min = 128.dp, max = 165.dp)
         )
         }
     }
