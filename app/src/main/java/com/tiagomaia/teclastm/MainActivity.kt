@@ -483,7 +483,6 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
-                    val v = vol.coerceIn(0f, 1f)
                     masterVolume = v
                     prefs.edit().putFloat("master_vol", v).apply()
                     layersState.forEach { l ->

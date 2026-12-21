@@ -252,15 +252,7 @@ private:
     std::mutex streamMutex_;
     std::shared_ptr<oboe::AudioStream> stream_;
 public:
-    void restartStream() {
-        if (stream_) {
-            stream_->stop();
-            stream_->close();
-            stream_.reset();
-        }
-        openStream();
-    }
-    void setOutputDeviceId(int32_t id) { outputDeviceId_ = id; restartStream(); }
+    void setOutputDeviceId(int32_t id) { outputDeviceId_ = id; if (stream_) { stream_->stop(); stream_->close(); stream_.reset(); } }
 private:
     int32_t outputDeviceId_ = 0;
     int sampleRate_ = 48000;
