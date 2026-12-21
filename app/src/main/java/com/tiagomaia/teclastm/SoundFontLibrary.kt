@@ -1,10 +1,14 @@
 package com.tiagomaia.teclastm
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
-import java.io.File
+import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 
 data class SoundFontEntry(
     val id: String,
@@ -12,112 +16,212 @@ data class SoundFontEntry(
     val filePath: String,
     val sizeBytes: Long,
     val favorite: Boolean = false,
-    val lastUsedEpochMs: Long = 0L
+    val lastUsedMs: Long = 0L
 )
 
 class SoundFontLibrary(private val context: Context) {
-    private val prefs = context.getSharedPreferences("teclas_tm_sf2_library", Context.MODE_PRIVATE)
-    private val keyEntries = "entries_json"
+    private val prefs = context.getSharedPreferences("teclas_tm_sf2_library_v1", Context.MODE_PRIVATE)
+    private val storageDir: File by lazy {
+        File(context.filesDir, "soundfonts").apply { mkdirs() }
+    }
 
     fun listAll(): List<SoundFontEntry> {
-        return readEntries()
-            .filter { File(it.filePath).exists() && File(it.filePath).length() > 0L }
-            .sortedWith(
-                compareByDescending<SoundFontEntry> { it.favorite }
-                    .thenByDescending { it.lastUsedEpochMs }
-                    .thenBy { it.title.lowercase() }
+        val raw = prefs.getString("entries_json", "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        val list = mutableListOf<SoundFontEntry>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val path = obj.optString("filePath", "")
+            val file = File(path)
+            if (!file.exists() || !file.isFile || file.length() <= 0L) continue
+            list.add(
+                SoundFontEntry(
+                    id = obj.optString("id", sha256(path)),
+                    title = obj.optString("title", file.nameWithoutExtension),
+                    filePath = path,
+                    sizeBytes = file.length(),
+                    favorite = obj.optBoolean("favorite", false),
+                    lastUsedMs = obj.optLong("lastUsedMs", 0L)
+                )
             )
+        }
+        return list.sortedWith(
+            compareByDescending<SoundFontEntry> { it.favorite }
+                .thenByDescending { it.lastUsedMs }
+                .thenBy { it.title.lowercase() }
+        )
     }
 
     fun scanDownloadsSf2(): Int {
-        val current = readEntries().associateBy { it.filePath }.toMutableMap()
+        val candidates = mutableListOf<File>()
         val roots = buildList {
-            add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+            add(storageDir)
+            val extRoot = Environment.getExternalStorageDirectory()
+            if (extRoot != null) {
+                add(File(extRoot, "Download"))
+                add(File(extRoot, "Downloads"))
+                add(File(extRoot, "Download/TECLAS-TM-SF2"))
+            }
             context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { add(it) }
-            add(File(context.filesDir, "sf2"))
-        }.filterNotNull()
-
-        var added = 0
-        roots.forEach { root ->
-            if (!root.exists()) return@forEach
-            root.walkTopDown()
-                .maxDepth(3)
-                .filter { it.isFile && it.extension.equals("sf2", ignoreCase = true) && it.length() > 0L }
-                .forEach { file ->
-                    val path = file.absolutePath
-                    if (!current.containsKey(path)) {
-                        val id = path.hashCode().toString()
-                        current[path] = SoundFontEntry(
-                            id = id,
-                            title = file.nameWithoutExtension,
-                            filePath = path,
-                            sizeBytes = file.length()
-                        )
-                        added++
-                    } else {
-                        val existing = current[path]!!
-                        current[path] = existing.copy(sizeBytes = file.length())
-                    }
-                }
         }
 
-        writeEntries(current.values.toList())
-        return added
+        roots.distinct().forEach { dir ->
+            if (!dir.exists() || !dir.isDirectory) return@forEach
+            dir.walkTopDown()
+                .maxDepth(2)
+                .filter { it.isFile && it.extension.equals("sf2", ignoreCase = true) && it.length() > 0L }
+                .forEach { candidates.add(it) }
+        }
+
+        var imported = 0
+        candidates.forEach { file ->
+            if (registerFile(file) != null) imported++
+        }
+        return imported
+    }
+
+    fun registerFile(source: File): SoundFontEntry? {
+        if (!source.exists() || !source.isFile || source.length() <= 0L) return null
+        val target = if (source.parentFile?.canonicalPath == storageDir.canonicalPath) {
+            source
+        } else {
+            val safeName = sanitizeSf2Name(source.name)
+            val dest = uniqueDestFile(safeName, source.length())
+            if (!dest.exists()) {
+                source.inputStream().use { input ->
+                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                }
+            }
+            dest
+        }
+        return upsertEntry(
+            title = target.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
+            file = target
+        )
+    }
+
+    fun importFromUri(uri: Uri): SoundFontEntry? {
+        val displayName = queryDisplayName(uri) ?: "imported.sf2"
+        val safeName = sanitizeSf2Name(displayName)
+        val staging = File(storageDir, "tmp_$safeName")
+        val bytesCopied = context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(staging).use { output -> input.copyTo(output) }
+        } ?: return null
+
+        if (bytesCopied <= 0L || !staging.exists()) {
+            runCatching { staging.delete() }
+            return null
+        }
+
+        val dest = uniqueDestFile(safeName, staging.length())
+        if (dest.canonicalPath != staging.canonicalPath) {
+            if (dest.exists()) {
+                runCatching { staging.delete() }
+            } else {
+                staging.renameTo(dest)
+            }
+        }
+        return upsertEntry(
+            title = dest.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
+            file = dest
+        )
     }
 
     fun toggleFavorite(id: String) {
-        val updated = readEntries().map { entry ->
-            if (entry.id == id) entry.copy(favorite = !entry.favorite) else entry
-        }
-        writeEntries(updated)
+        val current = readRawMap().toMutableMap()
+        val entry = current[id] ?: return
+        current[id] = entry.copy(favorite = !entry.favorite)
+        writeRawMap(current.values)
     }
 
     fun markUsed(id: String) {
-        val now = System.currentTimeMillis()
-        val updated = readEntries().map { entry ->
-            if (entry.id == id) entry.copy(lastUsedEpochMs = now) else entry
-        }
-        writeEntries(updated)
+        val current = readRawMap().toMutableMap()
+        val entry = current[id] ?: return
+        current[id] = entry.copy(lastUsedMs = System.currentTimeMillis())
+        writeRawMap(current.values)
     }
 
-    private fun readEntries(): List<SoundFontEntry> {
-        val raw = prefs.getString(keyEntries, null) ?: return emptyList()
+    private fun upsertEntry(title: String, file: File): SoundFontEntry {
+        val current = readRawMap().toMutableMap()
+        val id = sha256(file.canonicalPath)
+        val existing = current[id]
+        val entry = SoundFontEntry(
+            id = id,
+            title = existing?.title?.ifBlank { title } ?: title,
+            filePath = file.canonicalPath,
+            sizeBytes = file.length(),
+            favorite = existing?.favorite ?: false,
+            lastUsedMs = existing?.lastUsedMs ?: System.currentTimeMillis()
+        )
+        current[id] = entry
+        writeRawMap(current.values)
+        return entry
+    }
+
+    private fun uniqueDestFile(fileName: String, sizeBytes: Long): File {
+        val base = File(storageDir, fileName)
+        if (!base.exists()) return base
+        if (base.length() == sizeBytes) return base
+        val stem = base.nameWithoutExtension
+        val ext = base.extension.ifBlank { "sf2" }
+        return File(storageDir, "${stem}_${sizeBytes}.$ext")
+    }
+
+    private fun sanitizeSf2Name(raw: String): String {
+        val clean = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (clean.endsWith(".sf2", ignoreCase = true)) clean else "$clean.sf2"
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
         return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val path = obj.optString("filePath", "")
-                    if (path.isBlank()) continue
-                    add(
-                        SoundFontEntry(
-                            id = obj.optString("id", path.hashCode().toString()),
-                            title = obj.optString("title", File(path).nameWithoutExtension),
-                            filePath = path,
-                            sizeBytes = obj.optLong("sizeBytes", 0L),
-                            favorite = obj.optBoolean("favorite", false),
-                            lastUsedEpochMs = obj.optLong("lastUsedEpochMs", 0L)
-                        )
-                    )
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
-            }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
 
-    private fun writeEntries(entries: List<SoundFontEntry>) {
-        val arr = JSONArray()
-        entries.forEach { entry ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", entry.id)
-                    put("title", entry.title)
-                    put("filePath", entry.filePath)
-                    put("sizeBytes", entry.sizeBytes)
-                    put("favorite", entry.favorite)
-                    put("lastUsedEpochMs", entry.lastUsedEpochMs)
-                }
+    private fun readRawMap(): Map<String, SoundFontEntry> {
+        val raw = prefs.getString("entries_json", "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        val map = LinkedHashMap<String, SoundFontEntry>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val path = obj.optString("filePath", "")
+            val file = File(path)
+            if (!file.exists() || !file.isFile) continue
+            val id = obj.optString("id", sha256(path))
+            map[id] = SoundFontEntry(
+                id = id,
+                title = obj.optString("title", file.nameWithoutExtension),
+                filePath = path,
+                sizeBytes = file.length(),
+                favorite = obj.optBoolean("favorite", false),
+                lastUsedMs = obj.optLong("lastUsedMs", 0L)
             )
         }
-        prefs.edit().putString(keyEntries, arr.toString()).apply()
+        return map
+    }
+
+    private fun writeRawMap(entries: Collection<SoundFontEntry>) {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(
+                JSONObject()
+                    .put("id", e.id)
+                    .put("title", e.title)
+                    .put("filePath", e.filePath)
+                    .put("sizeBytes", e.sizeBytes)
+                    .put("favorite", e.favorite)
+                    .put("lastUsedMs", e.lastUsedMs)
+            )
+        }
+        prefs.edit().putString("entries_json", arr.toString()).apply()
+    }
+
+    private fun sha256(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 }
