@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
@@ -379,7 +380,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showLibrarySheet) {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
                             SoundFontLibrarySheet(
                                 items = libraryItems,
                                 selectedId = selectedLibraryId,
