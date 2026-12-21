@@ -30,9 +30,22 @@ jobs:
       - name: Download TinySoundFont header
         run: |
           mkdir -p app/src/main/cpp/third_party
-          curl -fsSL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
+          curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
+
+      - name: Decode keystore if configured
+        env:
+          KEYSTORE_B64: ${{ secrets.TECLAS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/teclas-fixed.jks"
+          fi
 
       - name: Build Debug APK
+        env:
+          KEYSTORE_PATH: ${{ secrets.TECLAS_KEYSTORE_B64 != '' && format('{0}/teclas-fixed.jks', runner.temp) || '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@v4
