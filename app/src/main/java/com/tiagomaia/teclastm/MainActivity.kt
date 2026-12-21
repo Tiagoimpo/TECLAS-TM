@@ -483,12 +483,6 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
-                    masterVolume = v
-                    prefs.edit().putFloat("master_vol", v).apply()
-                    layersState.forEach { l ->
-                        if (l.enabled) nativeSetLayerVolume(l.index, l.volume * v)
-                    }
-                }
                 masterVolume = masterVolume,
                 onMasterVolumeChange = { vol ->
                             masterVolume = vol
