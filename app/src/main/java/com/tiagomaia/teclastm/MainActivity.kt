@@ -361,31 +361,33 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showAudioMidiSheet) {
-                        AudioMidiConfigSheet(
-                            config = audioMidiConfigState.value,
-                            midiStatus = midiStatusState.value,
-                            palette = palette,
-                            onSave = { updated ->
-                                audioMidiConfigState.value = updated
-                                prefs.edit()
-                                    .putInt("cfg_sr", updated.sampleRate)
-                                    .putInt("cfg_buf", updated.bufferFrames)
-                                    .putString("cfg_lat", updated.latencyMode.name)
-                                    .putInt("cfg_midi_ch", updated.midiChannelFilter)
-                                    .putInt("cfg_transpose", updated.transposeSemitones)
-                                    .putString("cfg_vel", updated.velocityCurve.name)
-                                    .putInt("cfg_xruns", nativeGetXRuns())
-                                    .apply()
-                                audioStatusState.value = if (engineReady) {
-                                    "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
-                                } else {
-                                    "Audio: ERRO"
-                                }
-                            },
-                            onRescanMidi = { refreshMidiDevices() },
-                            onPanicMidi = { nativeSetSustain(false); nativeAllNotesOff() },
-                            onClose = { showAudioMidiSheet = false }
-                        )
+                        Box(modifier = Modifier.fillMaxSize().zIndex(25f).clickable(enabled = true, onClick = {})) {
+                                                AudioMidiConfigSheet(
+                                                    config = audioMidiConfigState.value,
+                                                    midiStatus = midiStatusState.value,
+                                                    palette = palette,
+                                                    onSave = { updated ->
+                                                        audioMidiConfigState.value = updated
+                                                        prefs.edit()
+                                                            .putInt("cfg_sr", updated.sampleRate)
+                                                            .putInt("cfg_buf", updated.bufferFrames)
+                                                            .putString("cfg_lat", updated.latencyMode.name)
+                                                            .putInt("cfg_midi_ch", updated.midiChannelFilter)
+                                                            .putInt("cfg_transpose", updated.transposeSemitones)
+                                                            .putString("cfg_vel", updated.velocityCurve.name)
+                                                            .putInt("cfg_xruns", nativeGetXRuns())
+                                                            .apply()
+                                                        audioStatusState.value = if (engineReady) {
+                                                            "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
+                                                        } else {
+                                                            "Audio: ERRO"
+                                                        }
+                                                    },
+                                                    onRescanMidi = { refreshMidiDevices() },
+                                                    onPanicMidi = { nativeSetSustain(false); nativeAllNotesOff() },
+                                                    onClose = { showAudioMidiSheet = false }
+                                                )
+                        }
                     }
 
                     if (showLibrarySheet) {
