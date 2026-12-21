@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +60,12 @@ enum class LibraryVisorStyle(val label: String) {
     STAGE_PADS("Stage Pads")
 }
 
+private enum class LibrarySortMode(val label: String) {
+    DEFAULT("Padrão"),
+    NAME("Nome"),
+    SIZE_DESC("Maior MB")
+}
+
 @Composable
 fun SoundFontLibrarySheet(
     items: List<SoundFontEntry>,
@@ -70,7 +79,29 @@ fun SoundFontLibrarySheet(
     modifier: Modifier = Modifier
 ) {
     var visor by remember { mutableStateOf(LibraryVisorStyle.WORKSTATION) }
-    val selectedEntry = items.firstOrNull { it.id == selectedId } ?: items.firstOrNull()
+    var searchQuery by remember { mutableStateOf("") }
+    var onlyFavorites by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+
+    val visibleItems = remember(items, searchQuery, onlyFavorites, sortMode) {
+        val q = searchQuery.trim().lowercase()
+        val filtered = items.filter { entry ->
+            val matchesFav = !onlyFavorites || entry.favorite
+            val matchesQuery = q.isEmpty() ||
+                entry.title.lowercase().contains(q) ||
+                entry.filePath.lowercase().contains(q)
+            matchesFav && matchesQuery
+        }
+        when (sortMode) {
+            LibrarySortMode.DEFAULT -> filtered
+            LibrarySortMode.NAME -> filtered.sortedBy { it.title.lowercase() }
+            LibrarySortMode.SIZE_DESC -> filtered.sortedByDescending { it.sizeBytes }
+        }
+    }
+
+    val selectedEntry = visibleItems.firstOrNull { it.id == selectedId }
+        ?: items.firstOrNull { it.id == selectedId }
+        ?: visibleItems.firstOrNull()
 
     val bgColor = when (visor) {
         LibraryVisorStyle.WORKSTATION -> Color(0xFF070B14)
@@ -115,7 +146,7 @@ fun SoundFontLibrarySheet(
                     .background(accentColor)
             )
             Text(
-                text = "VISOR DE TIMBRES (${items.size})",
+                text = "LIVRARIA SF2 (${visibleItems.size}/${items.size})",
                 color = if (visor == LibraryVisorStyle.RETRO_LCD) accentColor else Color.White,
                 fontFamily = textFont,
                 fontWeight = FontWeight.ExtraBold,
@@ -145,7 +176,8 @@ fun SoundFontLibrarySheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             LibraryVisorStyle.entries.forEach { style ->
                 val active = style == visor
@@ -170,7 +202,64 @@ fun SoundFontLibrarySheet(
             }
         }
 
-        if (items.isEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = {
+                    Text("Buscar timbre ou .sf2...", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                    cursorColor = accentColor
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                onClick = { onlyFavorites = !onlyFavorites },
+                shape = RoundedCornerShape(8.dp),
+                color = if (onlyFavorites) Color(0xFFFACC15).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                border = BorderStroke(
+                    1.dp,
+                    if (onlyFavorites) Color(0xFFFACC15) else Color.White.copy(alpha = 0.2f)
+                )
+            ) {
+                Text(
+                    text = if (onlyFavorites) "★ FAVS" else "☆ FAVS",
+                    color = if (onlyFavorites) Color(0xFFFACC15) else Color.White.copy(alpha = 0.8f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                )
+            }
+            Surface(
+                onClick = {
+                    val modes = LibrarySortMode.entries
+                    sortMode = modes[(modes.indexOf(sortMode) + 1) % modes.size]
+                },
+                shape = RoundedCornerShape(8.dp),
+                color = Color.White.copy(alpha = 0.06f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = sortMode.label.uppercase(),
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                )
+            }
+        }
+
+        if (visibleItems.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,28 +269,47 @@ fun SoundFontLibrarySheet(
                     .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
                     Text(
-                        text = "NENHUM .SF2 ENCONTRADO",
+                        text = if (items.isEmpty()) "NENHUM .SF2 ENCONTRADO" else "NENHUM TIMBRE NO FILTRO",
                         color = accentColor,
                         fontFamily = textFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "Toque em Buscar Downloads ou Importar .SF2 para carregar seus instrumentos.",
+                        text = if (items.isEmpty()) {
+                            "Toque em Buscar Downloads ou Importar .SF2 para carregar seus instrumentos."
+                        } else {
+                            "Limpe a busca ou desative o filtro de favoritos para ver todos os timbres."
+                        },
                         color = Color.White.copy(alpha = 0.7f),
                         fontFamily = textFont,
                         fontSize = 12.sp
                     )
+                    if (searchQuery.isNotEmpty() || onlyFavorites) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                searchQuery = ""
+                                onlyFavorites = false
+                            }) {
+                                Text("Limpar filtros", color = accentColor)
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                    }
                 }
             }
         } else {
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 when (visor) {
                     LibraryVisorStyle.WORKSTATION -> WorkstationVisor(
-                        items = items,
-                        selectedId = selectedId,
+                        items = visibleItems,
+                        selectedId = selectedEntry?.id,
                         selectedEntry = selectedEntry,
                         accent = accentColor,
                         onSelect = onSelect,
@@ -209,32 +317,32 @@ fun SoundFontLibrarySheet(
                         onToggleFavorite = onToggleFavorite
                     )
                     LibraryVisorStyle.DIGITAL_DESK -> DigitalDeskVisor(
-                        items = items,
-                        selectedId = selectedId,
+                        items = visibleItems,
+                        selectedId = selectedEntry?.id,
                         accent = accentColor,
                         onSelect = onSelect,
                         onLoad = onLoadAndReturn,
                         onToggleFavorite = onToggleFavorite
                     )
                     LibraryVisorStyle.VINTAGE_RACK -> VintageRackVisor(
-                        items = items,
-                        selectedId = selectedId,
+                        items = visibleItems,
+                        selectedId = selectedEntry?.id,
                         accent = accentColor,
                         onSelect = onSelect,
                         onLoad = onLoadAndReturn,
                         onToggleFavorite = onToggleFavorite
                     )
                     LibraryVisorStyle.RETRO_LCD -> RetroLcdVisor(
-                        items = items,
-                        selectedId = selectedId,
+                        items = visibleItems,
+                        selectedId = selectedEntry?.id,
                         accent = accentColor,
                         onSelect = onSelect,
                         onLoad = onLoadAndReturn,
                         onToggleFavorite = onToggleFavorite
                     )
                     LibraryVisorStyle.STAGE_PADS -> StagePadsVisor(
-                        items = items,
-                        selectedId = selectedId,
+                        items = visibleItems,
+                        selectedId = selectedEntry?.id,
                         accent = accentColor,
                         onSelect = onSelect,
                         onLoad = onLoadAndReturn,
