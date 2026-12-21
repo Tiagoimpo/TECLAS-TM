@@ -219,7 +219,10 @@ class MainActivity : ComponentActivity() {
         val layer = pendingPickLayer
         updateLayer(layer) { it.copy(presetName = "Importando SF2...") }
         ioScope.launch {
-            val copiedPath = runCatching {
+            val libraryEntry = runCatching {
+                SoundFontLibrary(this@MainActivity).importFromUri(uri)
+            }.getOrNull()
+            val copiedPath = libraryEntry?.filePath ?: runCatching {
                 Sf2Storage.copyUriToLayerSf2(this@MainActivity, uri, layer)
             }.getOrNull()
             withContext(Dispatchers.Main) {
