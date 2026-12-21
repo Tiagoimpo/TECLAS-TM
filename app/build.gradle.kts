@@ -12,8 +12,8 @@ android {
         applicationId = "com.tiagomaia.teclastm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 12
+        versionName = "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -27,7 +27,6 @@ android {
         }
     }
 
-    
     signingConfigs {
         create("fixedKeystore") {
             val ksPath = System.getenv("KEYSTORE_PATH")
@@ -41,6 +40,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            val ksPath = System.getenv("KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("fixedKeystore")
+        }
         release {
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("fixedKeystore")
