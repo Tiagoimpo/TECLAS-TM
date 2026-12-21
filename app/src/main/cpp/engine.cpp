@@ -249,14 +249,15 @@ private:
     LayerSlot layers_[MAX_LAYERS];
     std::vector<float> scratch_;
     float limiterGain_ = 1.0f;
-};
 
-    int32_t getXRuns() const {
+    int32_t getXRuns() {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (!stream_) return 0;
         auto res = stream_->getXRunCount();
         return res ? res.value() : 0;
     }
+};
+
 
 TeclasAudioEngine gEngine;
 
