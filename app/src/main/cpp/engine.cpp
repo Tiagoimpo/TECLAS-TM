@@ -250,6 +250,7 @@ private:
     std::vector<float> scratch_;
     float limiterGain_ = 1.0f;
 
+public:
     int32_t getXRuns() {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (!stream_) return 0;
