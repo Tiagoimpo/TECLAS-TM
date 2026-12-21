@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -65,13 +67,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -89,11 +96,23 @@ data class LayerUiState(
     val index: Int,
     val enabled: Boolean = true,
     val volume: Float = 0.85f,
+    val pan: Float = 0.5f,
+    val cutoff: Float = 0.85f,
+    val resonance: Float = 0.15f,
+    val reverb: Float = 0.25f,
+    val chorus: Float = 0.15f,
     val presetIndex: Int = 0,
     val presetCount: Int = 0,
     val presetName: String = "Sem SF2",
     val sf2Path: String? = null
 )
+
+enum class KeyboardPreset(val label: String, val startNote: Int, val whiteKeys: Int) {
+    COMPACT_22("22 Teclas", 48, 22),
+    STAGE_36("36 Teclas", 36, 36),
+    PRO_49("49 Teclas", 36, 49),
+    LOW_BASS("Bass C2", 24, 22)
+}
 
 class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -179,6 +198,11 @@ class MainActivity : ComponentActivity() {
         repeat(4) { idx ->
             val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
             val vol = prefs.getFloat("l${idx}_vol", 0.85f)
+            val pan = prefs.getFloat("l${idx}_pan", 0.5f)
+            val cutoff = prefs.getFloat("l${idx}_cutoff", 0.85f)
+            val resonance = prefs.getFloat("l${idx}_res", 0.15f)
+            val reverb = prefs.getFloat("l${idx}_reverb", 0.25f)
+            val chorus = prefs.getFloat("l${idx}_chorus", 0.15f)
             val preset = prefs.getInt("l${idx}_preset", 0)
             val savedPath = prefs.getString("l${idx}_path", null)?.takeIf { File(it).exists() }
             layersState.add(
@@ -186,6 +210,11 @@ class MainActivity : ComponentActivity() {
                     index = idx,
                     enabled = enabled,
                     volume = vol,
+                    pan = pan,
+                    cutoff = cutoff,
+                    resonance = resonance,
+                    reverb = reverb,
+                    chorus = chorus,
                     presetIndex = preset,
                     sf2Path = savedPath,
                     presetName = if (savedPath != null) "Carregando..." else "Sem SF2"
@@ -209,12 +238,28 @@ class MainActivity : ComponentActivity() {
             val palette = StageThemes.byId(themeIdState.value)
             val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
             val scope = rememberCoroutineScope()
-            LaunchedEffect(Unit) {
+            var libraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
+            var selectedLibraryId by remember { mutableStateOf<String?>(null) }
+            var showLibrarySheet by remember { mutableStateOf(false) }
+            var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
+            var keyboardPreset by remember {
+                val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
+                mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
+            }
+            var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
+            var showKnobsRack by remember { mutableStateOf(true) }
+
+            fun refreshLibrary() {
                 scope.launch {
-                    runCatching { sfLibrary.scanDownloadsSf2() }
-                    sfLibrary.listAll()
+                    libraryItems = runCatching { sfLibrary.listAll() }.getOrDefault(emptyList())
                 }
             }
+
+            LaunchedEffect(Unit) {
+                runCatching { sfLibrary.scanDownloadsSf2() }
+                refreshLibrary()
+            }
+
             TeclasTmTheme(palette = palette) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -251,6 +296,53 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (showLibrarySheet) {
+                        Dialog(onDismissRequest = { showLibrarySheet = false }) {
+                            Surface(
+                                color = palette.surface,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 520.dp)
+                            ) {
+                                SoundFontLibrarySheet(
+                                    items = libraryItems,
+                                    selectedId = selectedLibraryId,
+                                    onScanDownloads = {
+                                        scope.launch {
+                                            runCatching { sfLibrary.scanDownloadsSf2() }
+                                            refreshLibrary()
+                                        }
+                                    },
+                                    onPickFile = {
+                                        showLibrarySheet = false
+                                        pickSf2Launcher.launch(arrayOf("*/*"))
+                                    },
+                                    onToggleFavorite = { entry ->
+                                        scope.launch {
+                                            runCatching { sfLibrary.toggleFavorite(entry.id) }
+                                            refreshLibrary()
+                                        }
+                                    },
+                                    onSelect = { entry ->
+                                        selectedLibraryId = entry.id
+                                    },
+                                    onLoadAndReturn = { entry ->
+                                        selectedLibraryId = entry.id
+                                        val targetLayer = selectedLayerState.intValue
+                                        scope.launch {
+                                            runCatching { sfLibrary.markUsed(entry.id) }
+                                            loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                            refreshLibrary()
+                                        }
+                                        showLibrarySheet = false
+                                    },
+                                    onClose = { showLibrarySheet = false }
+                                )
+                            }
+                        }
+                    }
+
                     libraryLayer?.let { idx ->
                         val targetLayer = layersState.getOrNull(idx)
                         if (targetLayer != null) {
@@ -262,6 +354,11 @@ class MainActivity : ComponentActivity() {
                                 onPickNewSf2 = {
                                     libraryLayer = null
                                     pickSf2Launcher.launch(arrayOf("*/*"))
+                                },
+                                onOpenLibrarySheet = {
+                                    libraryLayer = null
+                                    refreshLibrary()
+                                    showLibrarySheet = true
                                 },
                                 onPreviewPreset = { presetIdx ->
                                     runCatching { nativeSetLayerPreset(idx, presetIdx) }
@@ -283,6 +380,30 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
+                        masterVolume = masterVolume,
+                        onMasterVolumeChange = { vol ->
+                            masterVolume = vol
+                            prefs.edit().putFloat("master_vol", vol).apply()
+                            layersState.forEach { l ->
+                                if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
+                            }
+                        },
+                        keyboardPreset = keyboardPreset,
+                        onSelectKeyboardPreset = { preset ->
+                            keyboardPreset = preset
+                            prefs.edit().putString("kb_preset", preset.name).apply()
+                        },
+                        splitMode = splitMode,
+                        onToggleSplitMode = {
+                            splitMode = !splitMode
+                            prefs.edit().putBoolean("split_mode", splitMode).apply()
+                        },
+                        showKnobsRack = showKnobsRack,
+                        onToggleKnobsRack = { showKnobsRack = !showKnobsRack },
+                        onOpenLibrary = {
+                            refreshLibrary()
+                            showLibrarySheet = true
+                        },
                         onSelectLayer = { selectedLayerState.intValue = it },
                         onToggleLayer = { idx, enabled ->
                             nativeSetLayerEnabled(idx, enabled)
@@ -290,9 +411,35 @@ class MainActivity : ComponentActivity() {
                             updateLayer(idx) { it.copy(enabled = enabled) }
                         },
                         onVolumeChange = { idx, vol ->
-                            nativeSetLayerVolume(idx, vol)
+                            nativeSetLayerVolume(idx, vol * masterVolume)
                             prefs.edit().putFloat("l${idx}_vol", vol).apply()
                             updateLayer(idx) { it.copy(volume = vol) }
+                        },
+                        onUpdateKnob = { idx, kind, value ->
+                            updateLayer(idx) { layer ->
+                                when (kind) {
+                                    "pan" -> {
+                                        prefs.edit().putFloat("l${idx}_pan", value).apply()
+                                        layer.copy(pan = value)
+                                    }
+                                    "cutoff" -> {
+                                        prefs.edit().putFloat("l${idx}_cutoff", value).apply()
+                                        layer.copy(cutoff = value)
+                                    }
+                                    "res" -> {
+                                        prefs.edit().putFloat("l${idx}_res", value).apply()
+                                        layer.copy(resonance = value)
+                                    }
+                                    "reverb" -> {
+                                        prefs.edit().putFloat("l${idx}_reverb", value).apply()
+                                        layer.copy(reverb = value)
+                                    }
+                                    else -> {
+                                        prefs.edit().putFloat("l${idx}_chorus", value).apply()
+                                        layer.copy(chorus = value)
+                                    }
+                                }
+                            }
                         },
                         onPickSf2 = { idx ->
                             pendingPickLayer = idx
@@ -307,7 +454,25 @@ class MainActivity : ComponentActivity() {
                         },
                         onPanic = { nativeAllNotesOff() },
                         onTestNote = { note, down ->
-                            if (down) nativeNoteOn(note, 100) else nativeNoteOff(note)
+                            if (down) {
+                                if (splitMode) {
+                                    val splitNote = keyboardPreset.startNote + 14
+                                    if (note < splitNote) {
+                                        nativeSetLayerEnabled(0, true)
+                                        nativeSetLayerEnabled(1, false)
+                                    } else {
+                                        nativeSetLayerEnabled(0, false)
+                                        nativeSetLayerEnabled(1, true)
+                                    }
+                                }
+                                nativeNoteOn(note, 100)
+                            } else {
+                                nativeNoteOff(note)
+                                if (splitMode) {
+                                    nativeSetLayerEnabled(0, layersState.getOrNull(0)?.enabled ?: true)
+                                    nativeSetLayerEnabled(1, layersState.getOrNull(1)?.enabled ?: true)
+                                }
+                            }
                         }
                     )
                 }
@@ -452,14 +617,26 @@ private fun StageScreen(
     midiStatus: String,
     selectedLayer: Int,
     layers: List<LayerUiState>,
+    masterVolume: Float,
+    onMasterVolumeChange: (Float) -> Unit,
+    keyboardPreset: KeyboardPreset,
+    onSelectKeyboardPreset: (KeyboardPreset) -> Unit,
+    splitMode: Boolean,
+    onToggleSplitMode: () -> Unit,
+    showKnobsRack: Boolean,
+    onToggleKnobsRack: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onSelectLayer: (Int) -> Unit,
     onToggleLayer: (Int, Boolean) -> Unit,
     onVolumeChange: (Int, Float) -> Unit,
+    onUpdateKnob: (Int, String, Float) -> Unit,
     onPickSf2: (Int) -> Unit,
     onStepPreset: (Int, Int) -> Unit,
     onPanic: () -> Unit,
     onTestNote: (Int, Boolean) -> Unit
 ) {
+    val activeLayer = layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -470,53 +647,31 @@ private fun StageScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ThemeExpandButton(
-                current = palette.id,
-                palette = palette,
-                onSelect = onSelectTheme
-            )
-            Text(
-                text = audioStatus,
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = midiStatus,
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(1f, fill = false)
-            )
+            ThemeExpandButton(current = palette.id, palette = palette, onSelect = onSelectTheme)
+            MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
+            KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
+            MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
+            MiniBtn(if (showKnobsRack) "KNOBS" else "FADERS", palette, true, onToggleKnobsRack)
             Spacer(modifier = Modifier.weight(1f))
-            MiniBtn(
-                text = "PANIC",
-                palette = palette,
-                enabled = true,
-                onClick = onPanic
-            )
+            Text(text = audioStatus, color = palette.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            MiniBtn("PANIC", palette, true, onPanic)
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.45f),
+                .weight(if (showKnobsRack) 0.42f else 0.48f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             layers.take(4).forEachIndexed { idx, layer ->
-                val isSel = idx == selectedLayer
                 MixerChannelColumn(
                     layer = layer,
-                    isSelected = isSel,
+                    isSelected = idx == selectedLayer,
                     palette = palette,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onSelect = { onSelectLayer(idx) },
                     onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { vol -> onVolumeChange(idx, vol) },
@@ -524,6 +679,20 @@ private fun StageScreen(
                     onStepPreset = { delta -> onStepPreset(idx, delta) }
                 )
             }
+            MasterFaderColumn(
+                value = masterVolume,
+                palette = palette,
+                modifier = Modifier.width(68.dp).fillMaxHeight(),
+                onValueChange = onMasterVolumeChange
+            )
+        }
+
+        if (showKnobsRack && activeLayer != null) {
+            KnobsConsoleBar(
+                layer = activeLayer,
+                palette = palette,
+                onKnobChange = { kind, valFloat -> onUpdateKnob(activeLayer.index, kind, valFloat) }
+            )
         }
 
         TeclasPianoSection(
@@ -532,10 +701,158 @@ private fun StageScreen(
             onNoteOff = { note -> onTestNote(note, false) },
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.55f),
-            startMidiNote = 48,
-            whiteKeyCount = 22
+                .weight(if (showKnobsRack) 0.44f else 0.52f),
+            startMidiNote = keyboardPreset.startNote,
+            whiteKeyCount = keyboardPreset.whiteKeys
         )
+
+        Text(
+            text = midiStatus,
+            color = palette.textMuted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun KnobsConsoleBar(
+    layer: LayerUiState,
+    palette: StagePalette,
+    onKnobChange: (String, Float) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "L${layer.index + 1}",
+            color = palette.accent,
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.labelMedium
+        )
+        RotaryKnob("PAN", layer.pan, palette.accentSecondary, palette) { onKnobChange("pan", it) }
+        RotaryKnob("CUT", layer.cutoff, palette.accent, palette) { onKnobChange("cutoff", it) }
+        RotaryKnob("RES", layer.resonance, palette.border, palette) { onKnobChange("res", it) }
+        RotaryKnob("REV", layer.reverb, palette.accent, palette) { onKnobChange("reverb", it) }
+        RotaryKnob("CHO", layer.chorus, palette.accentSecondary, palette) { onKnobChange("chorus", it) }
+    }
+}
+
+@Composable
+private fun RotaryKnob(
+    label: String,
+    value: Float,
+    accent: Color,
+    palette: StagePalette,
+    onChange: (Float) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.pointerInput(label) {
+            detectVerticalDragGestures { change, dragAmount ->
+                change.consume()
+                val next = (value - dragAmount / 120f).coerceIn(0f, 1f)
+                onChange(next)
+            }
+        }
+    ) {
+        Canvas(modifier = Modifier.size(34.dp)) {
+            val sweep = 240f
+            val startAngle = 150f
+            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(
+                color = palette.surfaceAlt,
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = false,
+                style = stroke
+            )
+            drawArc(
+                color = accent,
+                startAngle = startAngle,
+                sweepAngle = sweep * value.coerceIn(0f, 1f),
+                useCenter = false,
+                style = stroke
+            )
+            val rad = Math.toRadians((startAngle + sweep * value).toDouble())
+            val r = size.minDimension * 0.34f
+            drawLine(
+                color = Color.White,
+                start = center,
+                end = Offset(center.x + (kotlin.math.cos(rad) * r).toFloat(), center.y + (kotlin.math.sin(rad) * r).toFloat()),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        Text(label, color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun MasterFaderColumn(
+    value: Float,
+    palette: StagePalette,
+    modifier: Modifier,
+    onValueChange: (Float) -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceAlt)
+            .border(1.dp, palette.accentSecondary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("MST", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
+        VerticalFader(
+            value = value,
+            accent = palette.accentSecondary,
+            glow = palette.glow,
+            trackColor = palette.bg,
+            onValueChange = onValueChange,
+            height = 120.dp
+        )
+        Text("${(value * 100).toInt()}%", color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun KeyboardPresetButton(
+    current: KeyboardPreset,
+    palette: StagePalette,
+    onSelect: (KeyboardPreset) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        MiniBtn(current.label, palette, true) { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.surface
+        ) {
+            KeyboardPreset.entries.forEach { preset ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (preset == current) "✓ ${preset.label}" else preset.label,
+                            color = if (preset == current) palette.accent else palette.textPrimary
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(preset)
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -737,27 +1054,22 @@ private fun ThemeExpandButton(
             border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.75f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(9.dp)
                         .clip(CircleShape)
                         .background(palette.accent)
                 )
                 Text(
-                    text = "TEMA: ${current.label}",
+                    text = current.label,
                     color = palette.textPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
-                )
-                Text(
-                    text = if (expanded) "▴" else "▾",
-                    color = palette.accent,
-                    style = MaterialTheme.typography.labelMedium
                 )
             }
         }
@@ -884,6 +1196,7 @@ private fun Sf2LibraryDialog(
     palette: StagePalette,
     onDismiss: () -> Unit,
     onPickNewSf2: () -> Unit,
+    onOpenLibrarySheet: () -> Unit,
     onPreviewPreset: (Int) -> Unit,
     onApplyPreset: (Int) -> Unit
 ) {
@@ -910,6 +1223,7 @@ private fun Sf2LibraryDialog(
                     color = palette.textMuted
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenLibrarySheet) { Text("Livraria") }
                     OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
                     OutlinedButton(
                         enabled = presetCount > 0,
@@ -923,7 +1237,7 @@ private fun Sf2LibraryDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
-                        items(presetCount) { idx ->
+                        items(count = presetCount) { idx ->
                             val active = idx == selectedIdx
                             val label = if (idx == layer.presetIndex && layer.presetName.isNotBlank()) {
                                 "${idx + 1}. ${layer.presetName}"
