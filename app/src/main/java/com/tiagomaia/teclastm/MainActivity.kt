@@ -1,4 +1,3 @@
-import android.media.AudioDeviceInfo
 package com.tiagomaia.teclastm
 
 import android.app.DownloadManager
@@ -6,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
@@ -42,6 +43,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -53,12 +56,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -195,32 +192,32 @@ class MainActivity : ComponentActivity() {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     nativeNoteOff(note)
                 }
-                    0xB0 -> {
-                        when (d1) {
-                            64 -> nativeSetSustain(d2 >= 64)
-                            7 -> {
-                                val layer = selectedLayerState.intValue
-                                val vol = d2 / 127f
-                                nativeSetLayerVolume(layer, vol)
-                                mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                0xB0 -> {
+                    when (d1) {
+                        64 -> nativeSetSustain(d2 >= 64)
+                        7 -> {
+                            val layer = selectedLayerState.intValue
+                            val vol = d2 / 127f
+                            nativeSetLayerVolume(layer, vol)
+                            mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                        }
+                        120, 123 -> {
+                            nativeSetSustain(false)
+                            nativeAllNotesOff()
+                        }
+                        else -> if (midiLearnMasterActive || d1 == masterMidiCcLearned) {
+                            if (midiLearnMasterActive) {
+                                masterMidiCcLearned = d1
+                                midiLearnMasterActive = false
+                                prefs.edit().putInt("master_midi_cc", d1).apply()
                             }
-                            120, 123 -> {
-                                nativeSetSustain(false)
-                                nativeAllNotesOff()
-                            }
-                            else -> if (midiLearnMasterActive || d1 == masterMidiCcLearned) {
-                                if (midiLearnMasterActive) {
-                                    masterMidiCcLearned = d1
-                                    midiLearnMasterActive = false
-                                    prefs.edit().putInt("master_midi_cc", d1).apply()
-                                }
-                                if (masterVolModeCurrent == "MIDI") {
-                                    val vol = (d2 / 127f).coerceIn(0f, 1f)
-                                    mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
-                                }
+                            if (masterVolModeCurrent == "MIDI") {
+                                val vol = (d2 / 127f).coerceIn(0f, 1f)
+                                mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
                             }
                         }
                     }
+                }
                 0xC0 -> {
                     val layer = selectedLayerState.intValue
                     mainHandler.post { applyPresetToLayer(layer, d1) }
@@ -264,6 +261,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
+        masterVolModeCurrent = prefs.getString("master_vol_mode", "TOUCH") ?: "TOUCH"
+
         audioMidiConfigState.value = AudioMidiConfig(
             sampleRate = prefs.getInt("cfg_sr", 48000),
             bufferFrames = prefs.getInt("cfg_buf", 256),
@@ -275,7 +275,9 @@ class MainActivity : ComponentActivity() {
             velocityCurve = runCatching {
                 VelocityCurve.valueOf(prefs.getString("cfg_vel", VelocityCurve.NORMAL.name) ?: "")
             }.getOrDefault(VelocityCurve.NORMAL),
-            xrunsCount = prefs.getInt("cfg_xruns", 0)
+            xrunsCount = prefs.getInt("cfg_xruns", 0),
+            outputDeviceId = prefs.getInt("audio_output_device_id", 0),
+            outputDeviceName = prefs.getString("audio_output_device_name", "Padrão do sistema") ?: "Padrão do sistema"
         )
 
         repeat(4) { idx ->
@@ -308,6 +310,9 @@ class MainActivity : ComponentActivity() {
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
         engineReady = nativeInitEngine()
         val cfg = audioMidiConfigState.value
+        if (engineReady && cfg.outputDeviceId != 0) {
+            runCatching { nativeSetOutputDevice(cfg.outputDeviceId) }
+        }
         audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
             nativeSetLayerEnabled(state.index, state.enabled)
@@ -327,15 +332,22 @@ class MainActivity : ComponentActivity() {
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
-                var masterVolMode by remember { mutableStateOf(prefs.getString("master_vol_mode", "TOUCH") ?: "TOUCH") }
-                var masterMidiCc by remember { mutableStateOf(prefs.getInt("master_midi_cc", 7)) }
-                var midiLearnMaster by remember { mutableStateOf(false) }
             var keyboardPreset by remember {
                 val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
                 mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
             }
             var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
             var showKnobsRack by remember { mutableStateOf(true) }
+
+            LaunchedEffect(Unit) {
+                onMasterVolumeFromMidi = { vol ->
+                    masterVolume = vol
+                    prefs.edit().putFloat("master_vol", vol).apply()
+                    layersState.forEach { l ->
+                        if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
+                    }
+                }
+            }
 
             fun refreshLibrary() {
                 scope.launch {
@@ -386,31 +398,36 @@ class MainActivity : ComponentActivity() {
 
                     if (showAudioMidiSheet) {
                         Box(modifier = Modifier.fillMaxSize().zIndex(25f).clickable(enabled = true, onClick = {})) {
-                                                AudioMidiConfigSheet(
-                                                    config = audioMidiConfigState.value,
-                                                    midiStatus = midiStatusState.value,
-                                                    palette = palette,
-                                                    onSave = { updated ->
-                                                        audioMidiConfigState.value = updated
-                                                        prefs.edit()
-                                                            .putInt("cfg_sr", updated.sampleRate)
-                                                            .putInt("cfg_buf", updated.bufferFrames)
-                                                            .putString("cfg_lat", updated.latencyMode.name)
-                                                            .putInt("cfg_midi_ch", updated.midiChannelFilter)
-                                                            .putInt("cfg_transpose", updated.transposeSemitones)
-                                                            .putString("cfg_vel", updated.velocityCurve.name)
-                                                            .putInt("cfg_xruns", nativeGetXRuns())
-                                                            .apply()
-                                                        audioStatusState.value = if (engineReady) {
-                                                            "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
-                                                        } else {
-                                                            "Audio: ERRO"
-                                                        }
-                                                    },
-                                                    onRescanMidi = { refreshMidiDevices() },
-                                                    onPanicMidi = { nativeSetSustain(false); nativeAllNotesOff() },
-                                                    onClose = { showAudioMidiSheet = false }
-                                                )
+                            AudioMidiConfigSheet(
+                                config = audioMidiConfigState.value,
+                                midiStatus = midiStatusState.value,
+                                palette = palette,
+                                onSave = { updated ->
+                                    audioMidiConfigState.value = updated
+                                    prefs.edit()
+                                        .putInt("cfg_sr", updated.sampleRate)
+                                        .putInt("cfg_buf", updated.bufferFrames)
+                                        .putString("cfg_lat", updated.latencyMode.name)
+                                        .putInt("cfg_midi_ch", updated.midiChannelFilter)
+                                        .putInt("cfg_transpose", updated.transposeSemitones)
+                                        .putString("cfg_vel", updated.velocityCurve.name)
+                                        .putInt("cfg_xruns", nativeGetXRuns())
+                                        .putInt("audio_output_device_id", updated.outputDeviceId)
+                                        .putString("audio_output_device_name", updated.outputDeviceName)
+                                        .apply()
+                                    if (engineReady) {
+                                        runCatching { nativeSetOutputDevice(updated.outputDeviceId) }
+                                    }
+                                    audioStatusState.value = if (engineReady) {
+                                        "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
+                                    } else {
+                                        "Audio: ERRO"
+                                    }
+                                },
+                                onRescanMidi = { refreshMidiDevices() },
+                                onPanicMidi = { nativeSetSustain(false); nativeAllNotesOff() },
+                                onClose = { showAudioMidiSheet = false }
+                            )
                         }
                     }
 
@@ -490,8 +507,8 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
-                masterVolume = masterVolume,
-                onMasterVolumeChange = { vol ->
+                        masterVolume = masterVolume,
+                        onMasterVolumeChange = { vol ->
                             masterVolume = vol
                             prefs.edit().putFloat("master_vol", vol).apply()
                             layersState.forEach { l ->
@@ -604,6 +621,24 @@ class MainActivity : ComponentActivity() {
         onClose: () -> Unit
     ) {
         var draft by remember(config) { mutableStateOf(config) }
+        val contextAudio = LocalContext.current
+        val audioMgr = remember { contextAudio.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+        val outputDevices = remember(audioMgr) {
+            val list = mutableListOf(Pair(0, "Padrão do sistema"))
+            val devs = audioMgr?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            devs.forEach { d ->
+                val label = buildString {
+                    append(d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Placa #${d.id}")
+                    when (d.type) {
+                        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> append(" (USB)")
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> append(" (BT)")
+                        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> append(" (P2)")
+                    }
+                }
+                if (list.none { it.first == d.id }) list.add(Pair(d.id, label))
+            }
+            list
+        }
 
         Box(
             modifier = Modifier
@@ -670,27 +705,38 @@ class MainActivity : ComponentActivity() {
                     }
                     Text(
                         text = "XRuns/Underruns: ${draft.xrunsCount} • Perfil: ${draft.sampleRate} Hz / ${draft.bufferFrames} frames",
-
-                    val contextAudio = LocalContext.current
-                    val audioMgr = remember { contextAudio.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
-                    val outputDevices = remember(audioMgr) {
-                        val list = mutableListOf(Pair(0, "Padrão do sistema"))
-                        val devs = audioMgr?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-                        devs.forEach { d ->
-                            val label = buildString {
-                                append(d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Placa #${d.id}")
-                                when (d.type) {
-                                    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> append(" (USB)")
-                                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> append(" (BT)")
-                                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> append(" (P2)")
-                                }
-                            }
-                            if (list.none { it.first == d.id }) list.add(Pair(d.id, label))
-                        }
-                        list
-                    }
-                    var selectedDeviceId by remember(config.outputDeviceId) { mutableStateOf(config.outputDeviceId) }
+                        color = palette.textMuted,
+                        fontSize = 12.sp
                     )
+                    Text("PLACA DE ÁUDIO", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(outputDevices, key = { it.first }) { (devId, devLabel) ->
+                            val active = draft.outputDeviceId == devId
+                            if (active) {
+                                Button(onClick = {
+                                    draft = draft.copy(outputDeviceId = devId, outputDeviceName = devLabel)
+                                    prefs.edit()
+                                        .putInt("audio_output_device_id", devId)
+                                        .putString("audio_output_device_name", devLabel)
+                                        .apply()
+                                    if (engineReady) {
+                                        runCatching { nativeSetOutputDevice(devId) }
+                                    }
+                                }) { Text(devLabel, maxLines = 1) }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    draft = draft.copy(outputDeviceId = devId, outputDeviceName = devLabel)
+                                    prefs.edit()
+                                        .putInt("audio_output_device_id", devId)
+                                        .putString("audio_output_device_name", devLabel)
+                                        .apply()
+                                    if (engineReady) {
+                                        runCatching { nativeSetOutputDevice(devId) }
+                                    }
+                                }) { Text(devLabel, maxLines = 1) }
+                            }
+                        }
+                    }
                 }
 
                 Column(
