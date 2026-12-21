@@ -663,6 +663,46 @@ class MainActivity : ComponentActivity() {
                     }
                     Text(
                         text = "XRuns/Underruns: ${draft.xrunsCount} • Perfil: ${draft.sampleRate} Hz / ${draft.bufferFrames} frames",
+
+                    val contextAudio = LocalContext.current
+                    val audioMgr = remember { contextAudio.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+                    val outputDevices = remember(audioMgr) {
+                        val list = mutableListOf(Pair(0, "Padrão do sistema"))
+                        val devs = audioMgr?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+                        devs.forEach { d ->
+                            val label = buildString {
+                                append(d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Placa #${d.id}")
+                                when (d.type) {
+                                    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> append(" (USB)")
+                                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> append(" (BT)")
+                                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> append(" (P2)")
+                                }
+                            }
+                            if (list.none { it.first == d.id }) list.add(Pair(d.id, label))
+                        }
+                        list
+                    }
+                    var selectedDeviceId by remember(config.outputDeviceId) { mutableStateOf(config.outputDeviceId) }
+                    Spacer(Modifier.height(8.dp))
+                    Text("PLACA DE ÁUDIO", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        outputDevices.forEach { (devId, devLabel) ->
+                            val active = selectedDeviceId == devId
+                            FilterChip(
+                                selected = active,
+                                onClick = {
+                                    selectedDeviceId = devId
+                                    prefs.edit().putInt("audio_output_device_id", devId).putString("audio_output_device_name", devLabel).apply()
+                                    runCatching { nativeSetOutputDevice(devId) }
+                                    onSave(config.copy(outputDeviceId = devId, outputDeviceName = devLabel))
+                                },
+                                label = { Text(devLabel, maxLines = 1) }
+                            )
+                        }
+                    }
                         color = palette.textMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
