@@ -88,7 +88,7 @@ fun SoundFontLibrarySheet(
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items, key = { it.id }) { entry ->
+                items(items = items, key = { it.id }) { entry ->
                     val mb = entry.sizeBytes / (1024f * 1024f)
                     Card(
                         modifier = Modifier
