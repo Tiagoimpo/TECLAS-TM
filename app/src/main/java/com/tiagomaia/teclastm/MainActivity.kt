@@ -1,4 +1,26 @@
 package com.tiagomaia.teclastm
+
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Environment
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.net.URL
+import org.json.JSONObject
 import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
@@ -173,7 +195,62 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = palette.bg
                 ) {
-                    StageScreen(
+                    val ctx = LocalContext.current
+            var libraryLayer by remember { mutableStateOf<Int?>(null) }
+            var pendingUpdate by remember { mutableStateOf<RemoteUpdateInfo?>(null) }
+
+            LaunchedEffect(Unit) {
+                val currentCode = runCatching {
+                    ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
+                }.getOrDefault(0)
+                val remote = fetchRemoteUpdate(
+                    "https://raw.githubusercontent.com/Tiagoimpo/TECLAS-TM/main/version.json"
+                )
+                if (remote != null && remote.versionCode > currentCode && remote.apkUrl.isNotBlank()) {
+                    pendingUpdate = remote
+                }
+            }
+
+            pendingUpdate?.let { info ->
+                AlertDialog(
+                    onDismissRequest = { pendingUpdate = null },
+                    title = { Text("Atualização disponível (${info.versionName})") },
+                    text = { Text(info.notes.ifBlank { "Deseja baixar e instalar a versão mais recente?" }) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingUpdate = null
+                            startApkDownload(ctx, info.apkUrl, "TECLAS-TM-${info.versionName}.apk")
+                        }) { Text("Atualizar") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingUpdate = null }) { Text("Depois") }
+                    }
+                )
+            }
+
+            libraryLayer?.let { idx ->
+                val targetLayer = layers.getOrNull(idx)
+                if (targetLayer != null) {
+                    Sf2LibraryDialog(
+                        layerIndex = idx,
+                        layer = targetLayer,
+                        palette = palette,
+                        onDismiss = { libraryLayer = null },
+                        onPickNewSf2 = {
+                            libraryLayer = null
+                            pickSf2Launcher.launch(arrayOf("*/*"))
+                        },
+                        onPreviewPreset = { presetIdx ->
+                            runCatching { nativeSetLayerPreset(idx, presetIdx) }
+                        },
+                        onApplyPreset = { presetIdx ->
+                            applyPresetToLayer(idx, presetIdx)
+                        }
+                    )
+                }
+            }
+
+            StageScreen(
                         palette = palette,
                         onSelectTheme = { id ->
                             themeIdState.value = id
@@ -746,6 +823,141 @@ private fun ThemeExpandButton(
                         onSelect(themeId)
                     }
                 )
+            }
+        }
+    }
+}
+
+private data class RemoteUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val notes: String
+)
+
+private suspend fun fetchRemoteUpdate(url: String): RemoteUpdateInfo? = withContext(Dispatchers.IO) {
+    try {
+        val raw = URL(url).readText()
+        val obj = JSONObject(raw)
+        RemoteUpdateInfo(
+            versionCode = obj.optInt("versionCode", 0),
+            versionName = obj.optString("versionName", ""),
+            apkUrl = obj.optString("apkUrl", ""),
+            notes = obj.optString("notes", "")
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun startApkDownload(context: Context, apkUrl: String, fileName: String) {
+    val request = DownloadManager.Request(Uri.parse(apkUrl))
+        .setTitle(fileName)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
+        .setAllowedOverMetered(true)
+        .setAllowedOverRoaming(true)
+
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val downloadId = dm.enqueue(request)
+
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (id != downloadId) return
+            runCatching { ctx.unregisterReceiver(this) }
+            val file = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
+            if (!file.exists()) return
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { ctx.startActivity(installIntent) }
+        }
+    }
+    ContextCompat.registerReceiver(
+        context,
+        receiver,
+        IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+        ContextCompat.RECEIVER_EXPORTED
+    )
+}
+
+@Composable
+private fun Sf2LibraryDialog(
+    layerIndex: Int,
+    layer: LayerUiState,
+    palette: StagePalette,
+    onDismiss: () -> Unit,
+    onPickNewSf2: () -> Unit,
+    onPreviewPreset: (Int) -> Unit,
+    onApplyPreset: (Int) -> Unit
+) {
+    val presets = remember(layer.sf2Path, layer.presetCount) {
+        (0 until layer.presetCount).map { idx ->
+            idx to runCatching { nativeGetPresetName(layerIndex, idx) }.getOrDefault("Preset ${idx + 1}")
+        }
+    }
+    var selectedIdx by remember(layerIndex, layer.presetIndex) { mutableStateOf(layer.presetIndex.coerceAtLeast(0)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = palette.panel,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
+                Text(
+                    text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
+                    color = palette.textMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
+                    OutlinedButton(
+                        onClick = {
+                            onPreviewPreset(selectedIdx)
+                            nativeNoteOn(60, 100)
+                        }
+                    ) { Text("Ouvir C4") }
+                }
+                if (presets.isEmpty()) {
+                    Text("Importe um arquivo .sf2 para listar os timbres.", color = palette.textMuted)
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
+                        itemsIndexed(presets) { _, (idx, name) ->
+                            val active = idx == selectedIdx
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedIdx = idx
+                                        onPreviewPreset(idx)
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. $name",
+                                    color = if (active) palette.accent else palette.textPrimary
+                                )
+                                if (active) Text("ATIVO", color = palette.accent)
+                            }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        enabled = presets.isNotEmpty(),
+                        onClick = {
+                            onApplyPreset(selectedIdx)
+                            onDismiss()
+                        }
+                    ) { Text("Selecionar no Fader") }
+                }
             }
         }
     }
