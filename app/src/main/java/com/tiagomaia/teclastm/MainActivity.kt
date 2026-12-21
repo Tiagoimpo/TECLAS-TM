@@ -186,35 +186,32 @@ class MainActivity : ComponentActivity() {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     nativeNoteOff(note)
                 }
-                0xB0 -> {
-                    when (d1) {
-                        64 -> nativeSetSustain(d2 >= 64)
-                        else -> if (midiLearnMasterActive || d1 == masterMidiCcLearned) {
-                            if (midiLearnMasterActive) {
-                                masterMidiCcLearned = d1
-                                midiLearnMasterActive = false
-                                prefs.edit().putInt("master_midi_cc", d1).apply()
+                    0xB0 -> {
+                        when (d1) {
+                            64 -> nativeSetSustain(d2 >= 64)
+                            7 -> {
+                                val layer = selectedLayerState.intValue
+                                val vol = d2 / 127f
+                                nativeSetLayerVolume(layer, vol)
+                                mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
                             }
-                            if (masterVolModeCurrent == "MIDI") {
-                                val vol = (d2 / 127f).coerceIn(0f, 1f)
-                                mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
+                            120, 123 -> {
+                                nativeSetSustain(false)
+                                nativeAllNotesOff()
                             }
-                        }
-                        7 -> {
-                            val layer = selectedLayerState.intValue
-                            val vol = d2 / 127f
-                            nativeSetLayerVolume(layer, vol)
-                            mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
-                        }
-                        120, 123 -> {
-                            nativeSetSustain(false)
-                            nativeAllNotesOff()
-                        }
-                        121 -> {
-                            nativeSetSustain(false)
+                            else -> if (midiLearnMasterActive || d1 == masterMidiCcLearned) {
+                                if (midiLearnMasterActive) {
+                                    masterMidiCcLearned = d1
+                                    midiLearnMasterActive = false
+                                    prefs.edit().putInt("master_midi_cc", d1).apply()
+                                }
+                                if (masterVolModeCurrent == "MIDI") {
+                                    val vol = (d2 / 127f).coerceIn(0f, 1f)
+                                    mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
+                                }
+                            }
                         }
                     }
-                }
                 0xC0 -> {
                     val layer = selectedLayerState.intValue
                     mainHandler.post { applyPresetToLayer(layer, d1) }
