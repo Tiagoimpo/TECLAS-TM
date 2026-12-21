@@ -526,15 +526,8 @@ private fun StageScreen(
                 .fillMaxWidth()
                 .height(165.dp)
         )
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(label, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                }
-            }
         }
     }
-}
 
 @Composable
 private fun MixerChannelColumn(

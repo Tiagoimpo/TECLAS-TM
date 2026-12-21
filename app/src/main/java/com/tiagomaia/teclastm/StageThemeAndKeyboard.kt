@@ -54,7 +54,7 @@ fun TeclasPianoSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.bgBottom)
+            .background(Color(0xFF0D111D))
     ) {
         Row(
             modifier = Modifier
@@ -84,7 +84,7 @@ fun TeclasPianoSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .background(palette.bgTop)
+                .background(Color(0xFF070A12))
         ) {
             Canvas(
                 modifier = Modifier
@@ -151,7 +151,7 @@ fun TeclasPianoSection(
 
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        listOf(palette.accent, palette.border, palette.meterHigh)
+                        listOf(palette.accent, palette.border, palette.accent)
                     ),
                     topLeft = Offset.Zero,
                     size = Size(size.width, 4.dp.toPx())
@@ -184,7 +184,7 @@ fun TeclasPianoSection(
                         val center = (i + 1) * whiteW
                         val left = center - blackW / 2f
                         drawRoundRect(
-                            color = if (isActive) palette.meterHigh else Color(0xFF0F172A),
+                            color = if (isActive) palette.accent else Color(0xFF0F172A),
                             topLeft = Offset(left, 4.dp.toPx()),
                             size = Size(blackW, blackH),
                             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
