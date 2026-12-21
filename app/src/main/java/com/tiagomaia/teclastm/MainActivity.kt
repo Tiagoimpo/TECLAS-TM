@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
                                     .putInt("cfg_midi_ch", updated.midiChannelFilter)
                                     .putInt("cfg_transpose", updated.transposeSemitones)
                                     .putString("cfg_vel", updated.velocityCurve.name)
-                                    .putInt("cfg_xruns", updated.xrunsCount)
+                                    .putInt("cfg_xruns", nativeGetXRuns())
                                     .apply()
                                 audioStatusState.value = if (engineReady) {
                                     "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
@@ -383,7 +383,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onRescanMidi = { refreshMidiDevices() },
-                            onPanicMidi = { nativeAllNotesOff() },
+                            onPanicMidi = { nativeSetSustain(false); nativeAllNotesOff() },
                             onClose = { showAudioMidiSheet = false }
                         )
                     }
