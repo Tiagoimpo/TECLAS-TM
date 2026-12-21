@@ -107,7 +107,8 @@ fun TeclasPianoSection(
                             var currentNote: Int? = null
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val pos = event.changes.firstOrNull()?.position ?: continue
+                                val primaryChange = event.changes.firstOrNull() ?: continue
+                                val pos = primaryChange.position
                                 val wKey = size.width / whiteKeyCount.toFloat()
                                 val blackHeight = size.height * 0.56f
                                 val blackWidth = wKey * 0.62f
@@ -132,9 +133,10 @@ fun TeclasPianoSection(
                                     hitNote = whiteNotes[wIdx]
                                 }
 
+                                val isCancelled = primaryChange.isConsumed && !primaryChange.pressed
                                 when (event.type) {
                                     PointerEventType.Press, PointerEventType.Move -> {
-                                        if (event.type == PointerEventType.Press || event.changes.first().pressed) {
+                                        if (event.type == PointerEventType.Press || primaryChange.pressed) {
                                             if (currentNote != hitNote) {
                                                 currentNote?.let { prev ->
                                                     activeNotes.remove(prev)
@@ -144,15 +146,22 @@ fun TeclasPianoSection(
                                                 activeNotes.add(hitNote)
                                                 onNoteOn(hitNote, 100)
                                             }
+                                        } else if (isCancelled) {
+                                            currentNote?.let { prev ->
+                                                activeNotes.remove(prev)
+                                                onNoteOff(prev)
+                                            }
+                                            currentNote = null
                                         }
                                     }
-                                    PointerEventType.Release, PointerEventType.Exit, PointerEventType.Cancel -> {
+                                    PointerEventType.Release, PointerEventType.Exit -> {
                                         currentNote?.let { prev ->
                                             activeNotes.remove(prev)
                                             onNoteOff(prev)
                                         }
                                         currentNote = null
                                     }
+                                    else -> Unit
                                 }
                             }
                         }
