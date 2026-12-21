@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
             }
 
             libraryLayer?.let { idx ->
-                val targetLayer = layers.getOrNull(idx)
+                val targetLayer = (uiState.layers).getOrNull(idx)
                 if (targetLayer != null) {
                     Sf2LibraryDialog(
                         layerIndex = idx,
@@ -894,20 +894,21 @@ private fun Sf2LibraryDialog(
     onPreviewPreset: (Int) -> Unit,
     onApplyPreset: (Int) -> Unit
 ) {
-    val presets = remember(layer.sf2Path, layer.presetCount) {
-        (0 until layer.presetCount).map { idx ->
-            idx to runCatching { nativeGetPresetName(layerIndex, idx) }.getOrDefault("Preset ${idx + 1}")
-        }
+    val presetCount = layer.presetCount.coerceAtLeast(0)
+    var selectedIdx by remember(layerIndex, layer.presetIndex) {
+        mutableStateOf(layer.presetIndex.coerceAtLeast(0))
     }
-    var selectedIdx by remember(layerIndex, layer.presetIndex) { mutableStateOf(layer.presetIndex.coerceAtLeast(0)) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            color = palette.panel,
+            color = palette.surface,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
                 Text(
                     text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
@@ -916,18 +917,24 @@ private fun Sf2LibraryDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
                     OutlinedButton(
-                        onClick = {
-                            onPreviewPreset(selectedIdx)
-                            nativeNoteOn(60, 100)
-                        }
-                    ) { Text("Ouvir C4") }
+                        enabled = presetCount > 0,
+                        onClick = { onPreviewPreset(selectedIdx) }
+                    ) { Text("Prévia") }
                 }
-                if (presets.isEmpty()) {
-                    Text("Importe um arquivo .sf2 para listar os timbres.", color = palette.textMuted)
+                if (presetCount == 0) {
+                    Text(
+                        text = if (layer.presetName.isNotBlank()) "Atual: ${layer.presetName}" else "Importe um arquivo .sf2 para listar os timbres.",
+                        color = palette.textMuted
+                    )
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
-                        itemsIndexed(presets) { _, (idx, name) ->
+                        items(presetCount) { idx ->
                             val active = idx == selectedIdx
+                            val label = if (idx == layer.presetIndex && layer.presetName.isNotBlank()) {
+                                "${idx + 1}. ${layer.presetName}"
+                            } else {
+                                "Preset ${idx + 1}"
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -939,7 +946,7 @@ private fun Sf2LibraryDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "${idx + 1}. $name",
+                                    text = label,
                                     color = if (active) palette.accent else palette.textPrimary
                                 )
                                 if (active) Text("ATIVO", color = palette.accent)
@@ -951,7 +958,7 @@ private fun Sf2LibraryDialog(
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        enabled = presets.isNotEmpty(),
+                        enabled = presetCount > 0,
                         onClick = {
                             onApplyPreset(selectedIdx)
                             onDismiss()
@@ -962,3 +969,4 @@ private fun Sf2LibraryDialog(
         }
     }
 }
+
