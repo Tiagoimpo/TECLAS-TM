@@ -46,8 +46,21 @@ public:
 
         oboe::Result result = builder.openStream(stream_);
         if (result != oboe::Result::OK || !stream_) {
-            LOGE("Falha ao abrir Oboe: %s", oboe::convertToText(result));
-            return false;
+            LOGE("Falha ao abrir Oboe Exclusive: %s — tentando Shared", oboe::convertToText(result));
+            stream_.reset();
+            oboe::AudioStreamBuilder fallback;
+            fallback.setDirection(oboe::Direction::Output)
+                ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                ->setSharingMode(oboe::SharingMode::Shared)
+                ->setFormat(oboe::AudioFormat::Float)
+                ->setChannelCount(oboe::ChannelCount::Stereo)
+                ->setSampleRate(48000)
+                ->setDataCallback(this);
+            result = fallback.openStream(stream_);
+            if (result != oboe::Result::OK || !stream_) {
+                LOGE("Falha ao abrir Oboe Shared: %s", oboe::convertToText(result));
+                return false;
+            }
         }
 
         sampleRate_ = stream_->getSampleRate() > 0 ? stream_->getSampleRate() : 48000;
@@ -238,6 +251,13 @@ private:
     float limiterGain_ = 1.0f;
 };
 
+    int32_t getXRuns() const {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        if (!stream_) return 0;
+        auto res = stream_->getXRunCount();
+        return res ? res.value() : 0;
+    }
+
 TeclasAudioEngine gEngine;
 
 } // namespace
@@ -325,4 +345,9 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeGetPresetName(
     return env->NewStringUTF(name);
 }
 
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeGetXRuns(JNIEnv*, jobject) {
+    return gEngine.getXRuns();
 }
