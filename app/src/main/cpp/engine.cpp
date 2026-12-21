@@ -17,12 +17,14 @@
 namespace {
 
 constexpr int MAX_LAYERS = 4;
+constexpr float TSF_GAIN_DB = 8.0f;
+constexpr int TSF_MAX_VOICES = 96;
 
 struct LayerSlot {
     std::mutex mtx;
     tsf* font = nullptr;
     int presetIndex = 0;
-    std::atomic<float> volume{0.8f};
+    std::atomic<float> volume{0.85f};
     std::atomic<bool> enabled{true};
     std::atomic<bool> sustain{false};
 };
@@ -52,7 +54,7 @@ public:
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
             if (layers_[i].font) {
-                tsf_set_output(layers_[i].font, TSF_STEREO_INTERLEAVED, sampleRate_, 0.0f);
+                configureFont(layers_[i].font);
             }
         }
 
@@ -63,7 +65,7 @@ public:
             stream_.reset();
             return false;
         }
-        LOGI("Oboe iniciado (sr=%d)", sampleRate_);
+        LOGI("Oboe iniciado (sr=%d, gain=%.1fdB, voices=%d)", sampleRate_, TSF_GAIN_DB, TSF_MAX_VOICES);
         return true;
     }
 
@@ -74,7 +76,7 @@ public:
             LOGE("Falha ao carregar SF2 na camada %d: %s", layer, path);
             return false;
         }
-        tsf_set_output(loaded, TSF_STEREO_INTERLEAVED, sampleRate_, 0.0f);
+        configureFont(loaded);
         int count = tsf_get_presetcount(loaded);
         int safePreset = (count > 0) ? std::clamp(presetIndex, 0, count - 1) : 0;
 
@@ -118,7 +120,7 @@ public:
     }
 
     void noteOn(int note, int velocity) {
-        float vel = std::clamp(velocity / 127.0f, 0.0f, 1.0f);
+        float vel = velocityCurve(velocity);
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
@@ -176,18 +178,46 @@ public:
             }
         }
 
+        // Limiter transparente de palco: sinal limpo ate 0.85, compressao rapida acima
+        constexpr float threshold = 0.85f;
+        constexpr float releaseCoeff = 0.002f;
         for (int s = 0; s < totalSamples; ++s) {
-            out[s] = std::tanh(out[s]);
+            float x = out[s];
+            float absX = std::fabs(x);
+            float targetGain = 1.0f;
+            if (absX > threshold) {
+                targetGain = threshold / absX;
+            }
+            if (targetGain < limiterGain_) {
+                limiterGain_ = targetGain;
+            } else {
+                limiterGain_ += (1.0f - limiterGain_) * releaseCoeff;
+            }
+            float y = x * limiterGain_;
+            out[s] = std::clamp(y, -0.99f, 0.99f);
         }
         return oboe::DataCallbackResult::Continue;
     }
 
 private:
+    void configureFont(tsf* font) {
+        tsf_set_output(font, TSF_STEREO_INTERLEAVED, sampleRate_, TSF_GAIN_DB);
+        tsf_set_max_voices(font, TSF_MAX_VOICES);
+    }
+
+    static float velocityCurve(int velocity) {
+        float v = std::clamp(velocity / 127.0f, 0.0f, 1.0f);
+        // Compensa toques medios para abrir os samples mais fortes do .sf2 sem perder dinamica
+        float boosted = std::pow(v, 0.72f);
+        return std::clamp(boosted, 0.02f, 1.0f);
+    }
+
     std::mutex streamMutex_;
     std::shared_ptr<oboe::AudioStream> stream_;
     int sampleRate_ = 48000;
     LayerSlot layers_[MAX_LAYERS];
     std::vector<float> scratch_;
+    float limiterGain_ = 1.0f;
 };
 
 TeclasAudioEngine gEngine;
