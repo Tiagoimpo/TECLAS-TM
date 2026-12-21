@@ -127,8 +127,8 @@ data class AudioMidiConfig(
     val sampleRate: Int = 48000,
     val bufferFrames: Int = 256,
     val latencyMode: LatencyMode = LatencyMode.LOW_LATENCY,
-    val midiChannelFilter: Int = 0, // 0 = OMNI, 1..16 = canal específico
-    val transposeSemitones: Int = 0, // -12..+12
+    val midiChannelFilter: Int = 0,
+    val transposeSemitones: Int = 0,
     val velocityCurve: VelocityCurve = VelocityCurve.NORMAL,
     val xrunsCount: Int = 0
 )
@@ -596,7 +596,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // ÁUDIO
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -641,7 +640,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // MIDI
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
