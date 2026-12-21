@@ -3,10 +3,23 @@ package com.tiagomaia.teclastm
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +109,7 @@ fun TeclasPianoSection(
                                 val event = awaitPointerEvent()
                                 val pos = event.changes.firstOrNull()?.position ?: continue
                                 val wKey = size.width / whiteKeyCount.toFloat()
-                                val blackHeight = size.height * 0.58f
+                                val blackHeight = size.height * 0.56f
                                 val blackWidth = wKey * 0.62f
 
                                 var hitNote: Int? = null
@@ -133,7 +146,7 @@ fun TeclasPianoSection(
                                             }
                                         }
                                     }
-                                    PointerEventType.Release, PointerEventType.Exit -> {
+                                    PointerEventType.Release, PointerEventType.Exit, PointerEventType.Cancel -> {
                                         currentNote?.let { prev ->
                                             activeNotes.remove(prev)
                                             onNoteOff(prev)
@@ -147,7 +160,7 @@ fun TeclasPianoSection(
             ) {
                 val whiteW = size.width / whiteKeyCount.toFloat()
                 val whiteH = size.height
-                val labelBandH = 24.dp.toPx()
+                val labelBandH = 26.dp.toPx()
 
                 drawRect(
                     brush = Brush.horizontalGradient(
@@ -168,13 +181,13 @@ fun TeclasPianoSection(
                     )
                     drawRect(
                         color = if (isActive) palette.border.copy(alpha = 0.4f) else Color(0xFFE2E8F0),
-                        topLeft = Offset(x + 0.5f, whiteH - labelBandH),
+                        topLeft = Offset(x + 0.5f, (whiteH - labelBandH).coerceAtLeast(4.dp.toPx())),
                         size = Size((whiteW - 1f).coerceAtLeast(1f), labelBandH)
                     )
                 }
 
                 val blackW = whiteW * 0.62f
-                val blackH = whiteH * 0.58f
+                val blackH = (whiteH * 0.56f).coerceAtLeast(0f)
                 for (i in 0 until whiteKeyCount - 1) {
                     val note = whiteNotes[i]
                     val mod = note % 12
@@ -197,7 +210,7 @@ fun TeclasPianoSection(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .height(24.dp),
+                    .height(26.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 whiteNotes.forEach { note ->
@@ -211,7 +224,8 @@ fun TeclasPianoSection(
                             color = Color(0xFF334155),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -237,7 +251,9 @@ private fun PianoControlStrip(
             text = label,
             color = Color(0xFF94A3B8),
             fontSize = 10.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
         Box(
             modifier = Modifier
