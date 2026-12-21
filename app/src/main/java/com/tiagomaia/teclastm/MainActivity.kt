@@ -13,6 +13,8 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private val selectedLayerState = mutableIntStateOf(0)
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
     private val audioStatusState = mutableStateOf("Audio: iniciando")
+    private val themeIdState = mutableStateOf(StageThemeId.NEON)
 
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
@@ -126,6 +129,9 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
+        themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
+
         engineReady = nativeInitEngine()
         audioStatusState.value = if (engineReady) "Audio: OK" else "Audio: ERRO"
 
@@ -140,9 +146,18 @@ class MainActivity : ComponentActivity() {
         setupMidi()
 
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            val palette = StageThemes.byId(themeIdState.value)
+            TeclasTmTheme(palette = palette) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = palette.bg
+                ) {
                     StageScreen(
+                        palette = palette,
+                        onSelectTheme = { id ->
+                            themeIdState.value = id
+                            prefs.edit().putString("theme_id", id.name).apply()
+                        },
                         audioStatus = audioStatusState.value,
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
@@ -290,6 +305,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun StageScreen(
+    palette: StagePalette,
+    onSelectTheme: (StageThemeId) -> Unit,
     audioStatus: String,
     midiStatus: String,
     selectedLayer: Int,
@@ -305,10 +322,23 @@ private fun StageScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(palette.bg)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            StageThemeId.entries.forEach { id ->
+                FilterChip(
+                    selected = id == palette.id,
+                    onClick = { onSelectTheme(id) },
+                    label = { Text(id.label) }
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -323,7 +353,11 @@ private fun StageScreen(
 
         layers.forEach { layer ->
             val isSelected = layer.index == selectedLayer
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = if (isSelected) palette.surfaceAlt else palette.surface),
+                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) palette.accent else palette.border)
+            ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
