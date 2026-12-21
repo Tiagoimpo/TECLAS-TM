@@ -2,26 +2,9 @@ package com.tiagomaia.teclastm
 
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Environment
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import java.net.URL
-import org.json.JSONObject
-import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
@@ -29,13 +12,9 @@ import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,25 +23,66 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import java.io.File
+import java.net.URL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
 data class LayerUiState(
     val index: Int,
     val enabled: Boolean = true,
@@ -72,6 +92,7 @@ data class LayerUiState(
     val presetName: String = "Sem SF2",
     val sf2Path: String? = null
 )
+
 class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -88,6 +109,7 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
     }
+
     private val midiReceiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
             if (count <= 0) return
@@ -119,14 +141,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
     private val deviceCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(device: MidiDeviceInfo) {
             openMidiDevice(device)
         }
+
         override fun onDeviceRemoved(device: MidiDeviceInfo) {
             refreshMidiDevices()
         }
     }
+
     private val pickSf2Launcher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -146,6 +171,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repeat(4) { idx ->
@@ -176,81 +202,78 @@ class MainActivity : ComponentActivity() {
             }
         }
         setupMidi()
+
         setContent {
             val palette = StageThemes.byId(themeIdState.value)
-        val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
-        val scope = rememberCoroutineScope()
-        var showSfLibrary by remember { mutableStateOf(false) }
-        var sfLibraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
-        var selectedSfId by remember { mutableStateOf<String?>(null) }
-        fun refreshLibrary(scan: Boolean) {
-            scope.launch {
-                if (scan) runCatching { sfLibrary.scanDownloadsSf2() }
-                sfLibraryItems = sfLibrary.listAll()
+            val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(Unit) {
+                scope.launch {
+                    runCatching { sfLibrary.scanDownloadsSf2() }
+                    sfLibrary.listAll()
+                }
             }
-        }
-        LaunchedEffect(Unit) { refreshLibrary(scan = true) }
             TeclasTmTheme(palette = palette) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = palette.bg
                 ) {
                     val ctx = LocalContext.current
-            var libraryLayer by remember { mutableStateOf<Int?>(null) }
-            var pendingUpdate by remember { mutableStateOf<RemoteUpdateInfo?>(null) }
+                    var libraryLayer by remember { mutableStateOf<Int?>(null) }
+                    var pendingUpdate by remember { mutableStateOf<RemoteUpdateInfo?>(null) }
 
-            LaunchedEffect(Unit) {
-                val currentCode = runCatching {
-                    ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
-                }.getOrDefault(0)
-                val remote = fetchRemoteUpdate(
-                    "https://raw.githubusercontent.com/Tiagoimpo/TECLAS-TM/main/version.json"
-                )
-                if (remote != null && remote.versionCode > currentCode && remote.apkUrl.isNotBlank()) {
-                    pendingUpdate = remote
-                }
-            }
-
-            pendingUpdate?.let { info ->
-                AlertDialog(
-                    onDismissRequest = { pendingUpdate = null },
-                    title = { Text("Atualização disponível (${info.versionName})") },
-                    text = { Text(info.notes.ifBlank { "Deseja baixar e instalar a versão mais recente?" }) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            pendingUpdate = null
-                            startApkDownload(ctx, info.apkUrl, "TECLAS-TM-${info.versionName}.apk")
-                        }) { Text("Atualizar") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pendingUpdate = null }) { Text("Depois") }
-                    }
-                )
-            }
-
-            libraryLayer?.let { idx ->
-                val targetLayer = layersState.getOrNull(idx)
-                if (targetLayer != null) {
-                    Sf2LibraryDialog(
-                        layerIndex = idx,
-                        layer = targetLayer,
-                        palette = palette,
-                        onDismiss = { libraryLayer = null },
-                        onPickNewSf2 = {
-                            libraryLayer = null
-                            pickSf2Launcher.launch(arrayOf("*/*"))
-                        },
-                        onPreviewPreset = { presetIdx ->
-                            runCatching { nativeSetLayerPreset(idx, presetIdx) }
-                        },
-                        onApplyPreset = { presetIdx ->
-                            applyPresetToLayer(idx, presetIdx)
+                    LaunchedEffect(Unit) {
+                        val currentCode = runCatching {
+                            ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
+                        }.getOrDefault(0)
+                        val remote = fetchRemoteUpdate(
+                            "https://raw.githubusercontent.com/Tiagoimpo/TECLAS-TM/main/version.json"
+                        )
+                        if (remote != null && remote.versionCode > currentCode && remote.apkUrl.isNotBlank()) {
+                            pendingUpdate = remote
                         }
-                    )
-                }
-            }
+                    }
 
-            StageScreen(
+                    pendingUpdate?.let { info ->
+                        AlertDialog(
+                            onDismissRequest = { pendingUpdate = null },
+                            title = { Text("Atualização disponível (${info.versionName})") },
+                            text = { Text(info.notes.ifBlank { "Deseja baixar e instalar a versão mais recente?" }) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    pendingUpdate = null
+                                    startApkDownload(ctx, info.apkUrl, "TECLAS-TM-${info.versionName}.apk")
+                                }) { Text("Atualizar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { pendingUpdate = null }) { Text("Depois") }
+                            }
+                        )
+                    }
+
+                    libraryLayer?.let { idx ->
+                        val targetLayer = layersState.getOrNull(idx)
+                        if (targetLayer != null) {
+                            Sf2LibraryDialog(
+                                layerIndex = idx,
+                                layer = targetLayer,
+                                palette = palette,
+                                onDismiss = { libraryLayer = null },
+                                onPickNewSf2 = {
+                                    libraryLayer = null
+                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                },
+                                onPreviewPreset = { presetIdx ->
+                                    runCatching { nativeSetLayerPreset(idx, presetIdx) }
+                                },
+                                onApplyPreset = { presetIdx ->
+                                    applyPresetToLayer(idx, presetIdx)
+                                }
+                            )
+                        }
+                    }
+
+                    StageScreen(
                         palette = palette,
                         onSelectTheme = { id ->
                             themeIdState.value = id
@@ -273,7 +296,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onPickSf2 = { idx ->
                             pendingPickLayer = idx
-                            pickSf2Launcher.launch(arrayOf("*/*"))
+                            libraryLayer = idx
                         },
                         onStepPreset = { idx, delta ->
                             val current = layersState.getOrNull(idx) ?: return@StageScreen
@@ -291,9 +314,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
     private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
         if (layer !in layersState.indices || path.isBlank()) return
-        val file = java.io.File(path)
+        val file = File(path)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
             updateLayer(layer) { it.copy(presetName = "SF2 ausente", presetCount = 0) }
             return
@@ -325,6 +349,7 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
     private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
         val current = layersState.getOrNull(layer) ?: return
         if (current.presetCount <= 0) return
@@ -334,17 +359,24 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
         updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
     }
+
     private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
         if (index in layersState.indices) {
             layersState[index] = transform(layersState[index])
         }
     }
+
     private fun setupMidi() {
         val mgr = getSystemService(Context.MIDI_SERVICE) as? MidiManager ?: return
         midiManager = mgr
-        mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, { cmd -> mainHandler.post(cmd) }, deviceCallback)
+        mgr.registerDeviceCallback(
+            MidiManager.TRANSPORT_MIDI_BYTE_STREAM,
+            { cmd -> mainHandler.post(cmd) },
+            deviceCallback
+        )
         refreshMidiDevices()
     }
+
     private fun refreshMidiDevices() {
         val mgr = midiManager ?: return
         closeMidiResources()
@@ -355,6 +387,7 @@ class MainActivity : ComponentActivity() {
         }
         infos.forEach { openMidiDevice(it) }
     }
+
     private fun openMidiDevice(info: MidiDeviceInfo) {
         val mgr = midiManager ?: return
         if (info.outputPortCount <= 0) return
@@ -370,18 +403,21 @@ class MainActivity : ComponentActivity() {
             mainHandler.post { midiStatusState.value = "MIDI conectado: $name" }
         }, mainHandler)
     }
+
     private fun closeMidiResources() {
         openPorts.forEach { runCatching { it.close() } }
         openPorts.clear()
         openDevices.forEach { runCatching { it.close() } }
         openDevices.clear()
     }
+
     override fun onDestroy() {
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
         super.onDestroy()
     }
+
     external fun nativeInitEngine(): Boolean
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
     external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
@@ -393,12 +429,14 @@ class MainActivity : ComponentActivity() {
     external fun nativeAllNotesOff()
     external fun nativeGetPresetCount(layer: Int): Int
     external fun nativeGetPresetName(layer: Int, index: Int): String
+
     companion object {
         init {
             System.loadLibrary("teclastm")
         }
     }
 }
+
 @Composable
 private fun StageScreen(
     palette: StagePalette,
@@ -415,15 +453,14 @@ private fun StageScreen(
     onPanic: () -> Unit,
     onTestNote: (Int, Boolean) -> Unit
 ) {
-    val layout = palette.id.layout
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bg, palette.surface.copy(alpha = 0.7f), palette.bg)))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Barra superior compacta: botao de tema expansivel + status + PANIC
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -435,12 +472,20 @@ private fun StageScreen(
                 onSelect = onSelectTheme
             )
             Text(
-            text = audioStatus,
-            color = palette.textMuted,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            softWrap = false
-        )
+                text = audioStatus,
+                color = palette.textMuted,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = midiStatus,
+                color = palette.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f, fill = false)
+            )
             Spacer(modifier = Modifier.weight(1f))
             MiniBtn(
                 text = "PANIC",
@@ -449,42 +494,43 @@ private fun StageScreen(
                 onClick = onPanic
             )
         }
-            }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(145.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                layers.take(4).forEachIndexed { idx, layer ->
-                    val isSel = idx == selectedLayer
-                    MixerChannelColumn(
-                        layer = layer,
-                        isSelected = isSel,
-                        palette = palette,
-                        modifier = Modifier
-                            .height(130.dp),
-                        onSelect = { onSelectLayer(idx) },
-                        onToggle = { onToggleLayer(idx, !layer.enabled) },
-                        onVolume = { vol -> onVolumeChange(idx, vol) },
-                        onPickSf2 = { onPickSf2(idx) },
-                        onStepPreset = { delta -> onStepPreset(idx, delta) }
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.45f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            layers.take(4).forEachIndexed { idx, layer ->
+                val isSel = idx == selectedLayer
+                MixerChannelColumn(
+                    layer = layer,
+                    isSelected = isSel,
+                    palette = palette,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onSelect = { onSelectLayer(idx) },
+                    onToggle = { onToggleLayer(idx, !layer.enabled) },
+                    onVolume = { vol -> onVolumeChange(idx, vol) },
+                    onPickSf2 = { onPickSf2(idx) },
+                    onStepPreset = { delta -> onStepPreset(idx, delta) }
+                )
             }
-
-            TeclasPianoSection(
-                palette = palette,
-                onNoteOn = { note, _ -> onTestNote(note, true) },
-                onNoteOff = { note -> onTestNote(note, false) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
-                startMidiNote = 48,
-                whiteKeyCount = 22
-            )
         }
+
+        TeclasPianoSection(
+            palette = palette,
+            onNoteOn = { note, _ -> onTestNote(note, true) },
+            onNoteOff = { note -> onTestNote(note, false) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.55f),
+            startMidiNote = 48,
+            whiteKeyCount = 22
+        )
+    }
+}
 
 @Composable
 private fun MixerChannelColumn(
@@ -507,9 +553,13 @@ private fun MixerChannelColumn(
             .clickable { onSelect() }
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("L${layer.index + 1}", color = if (isSelected) palette.accent else palette.textPrimary, fontWeight = FontWeight.ExtraBold)
+        Text(
+            "L${layer.index + 1}",
+            color = if (isSelected) palette.accent else palette.textPrimary,
+            fontWeight = FontWeight.ExtraBold
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -520,11 +570,15 @@ private fun MixerChannelColumn(
                 .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (layer.enabled) "ON" else "MUTE", color = if (layer.enabled) palette.accentSecondary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text(
+                if (layer.enabled) "ON" else "MUTE",
+                color = if (layer.enabled) palette.accentSecondary else palette.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
+            )
         }
-        // Fader vertical + VU meter
         Row(
-            modifier = Modifier.heightIn(min = 96.dp, max = 140.dp),
+            modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -534,9 +588,14 @@ private fun MixerChannelColumn(
                 glow = palette.glow,
                 trackColor = palette.bg,
                 onValueChange = onVolume,
-                height = 150.dp
+                height = 110.dp
             )
-            LedMeter(level = if (layer.enabled) layer.volume else 0f, accent = palette.accentSecondary, danger = palette.danger, height = 150.dp)
+            LedMeter(
+                level = if (layer.enabled) layer.volume else 0f,
+                accent = palette.accentSecondary,
+                danger = palette.danger,
+                height = 110.dp
+            )
         }
         Text(
             text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
@@ -567,6 +626,7 @@ private fun MixerChannelColumn(
         }
     }
 }
+
 @Composable
 private fun RackStripCard(
     layer: LayerUiState,
@@ -589,7 +649,13 @@ private fun RackStripCard(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(modifier = Modifier.size(width = 14.dp, height = 22.dp).clip(RoundedCornerShape(2.dp)).background(if (layer.enabled) palette.accentSecondary else palette.bg).clickable { onToggle() })
+            Box(
+                modifier = Modifier
+                    .size(width = 14.dp, height = 22.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (layer.enabled) palette.accentSecondary else palette.bg)
+                    .clickable { onToggle() }
+            )
             Text("RACK ${layer.index + 1}", color = palette.accent, fontWeight = FontWeight.Bold)
             Text(
                 if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount} • ${layer.presetName}" else layer.presetName,
@@ -605,6 +671,7 @@ private fun RackStripCard(
         Slider(value = layer.volume, onValueChange = onVolume)
     }
 }
+
 @Composable
 private fun StageDeckCard(
     layer: LayerUiState,
@@ -642,6 +709,7 @@ private fun StageDeckCard(
         Slider(value = layer.volume, onValueChange = onVolume)
     }
 }
+
 @Composable
 private fun BenchTileCard(
     layer: LayerUiState,
@@ -681,6 +749,7 @@ private fun BenchTileCard(
         }
     }
 }
+
 @Composable
 private fun VerticalFader(
     value: Float,
@@ -722,6 +791,7 @@ private fun VerticalFader(
         )
     }
 }
+
 @Composable
 private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
     val segments = 12
@@ -747,6 +817,7 @@ private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
         }
     }
 }
+
 @Composable
 private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onClick: () -> Unit) {
     Box(
@@ -758,12 +829,15 @@ private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onCli
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (enabled) palette.textPrimary else palette.textMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Text(
+            text,
+            color = if (enabled) palette.textPrimary else palette.textMuted,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
-private fun mainHandlerPostOff(note: Int, onTestNote: (Int, Boolean) -> Unit) {
-    Handler(Looper.getMainLooper()).postDelayed({ onTestNote(note, false) }, 260L)
-}
+
 @Composable
 private fun ThemeExpandButton(
     current: StageThemeId,
@@ -903,7 +977,9 @@ private fun Sf2LibraryDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -969,4 +1045,3 @@ private fun Sf2LibraryDialog(
         }
     }
 }
-
