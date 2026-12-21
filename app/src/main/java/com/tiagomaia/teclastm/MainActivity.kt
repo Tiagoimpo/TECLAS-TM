@@ -4,137 +4,239 @@ import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
+import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.io.File
+
+data class LayerUiState(
+    val index: Int,
+    val enabled: Boolean = true,
+    val volume: Float = 0.85f,
+    val presetIndex: Int = 0,
+    val presetCount: Int = 0,
+    val presetName: String = "Sem SF2",
+    val sf2Path: String? = null
+)
 
 class MainActivity : ComponentActivity() {
 
-    private external fun nativeInitEngine(): Boolean
-    private external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
-    private external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
-    private external fun nativeSetLayerVolume(layer: Int, volume: Float)
-    private external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
-    private external fun nativeSetSustain(down: Boolean)
-    private external fun nativeNoteOn(note: Int, velocity: Int)
-    private external fun nativeNoteOff(note: Int)
-    private external fun nativeAllNotesOff()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var midiManager: MidiManager? = null
+    private val openDevices = mutableListOf<MidiDevice>()
+    private val openPorts = mutableListOf<MidiOutputPort>()
 
-    companion object {
-        init {
-            System.loadLibrary("teclastm")
+    private var engineReady = false
+    private var pendingPickLayer = 0
+
+    private val layersState = mutableStateListOf<LayerUiState>()
+    private val selectedLayerState = mutableIntStateOf(0)
+    private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
+    private val audioStatusState = mutableStateOf("Audio: iniciando")
+
+    private val prefs by lazy {
+        getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
+    }
+
+    private val midiReceiver = object : MidiReceiver() {
+        override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+            if (count <= 0) return
+            val status = msg[offset].toInt() and 0xFF
+            val cmd = status and 0xF0
+            val d1 = if (offset + 1 < offset + count) (msg[offset + 1].toInt() and 0x7F) else 0
+            val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
+
+            when (cmd) {
+                0x90 -> {
+                    if (d2 == 0) nativeNoteOff(d1) else nativeNoteOn(d1, d2)
+                }
+                0x80 -> nativeNoteOff(d1)
+                0xB0 -> {
+                    when (d1) {
+                        64 -> nativeSetSustain(d2 >= 64)
+                        7 -> {
+                            val layer = selectedLayerState.intValue
+                            val vol = d2 / 127f
+                            nativeSetLayerVolume(layer, vol)
+                            mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                        }
+                        120, 123 -> nativeAllNotesOff()
+                    }
+                }
+                0xC0 -> {
+                    val layer = selectedLayerState.intValue
+                    mainHandler.post { applyPresetToLayer(layer, d1) }
+                }
+            }
         }
     }
 
-    private var midiManager: MidiManager? = null
-    private val openDevices = mutableListOf<MidiDevice>()
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    private var activeLayerState = mutableIntStateOf(0)
-    private var midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
-    private val layerVolumes = mutableStateListOf(0.85f, 0.65f, 0.50f, 0.0f)
-    private val layerEnabled = mutableStateListOf(true, true, false, false)
-
-    private val midiCallback = object : MidiManager.DeviceCallback() {
+    private val deviceCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(device: MidiDeviceInfo) {
             openMidiDevice(device)
         }
 
         override fun onDeviceRemoved(device: MidiDeviceInfo) {
-            mainHandler.post { midiStatusState.value = "MIDI desconectado" }
+            refreshMidiDevices()
         }
     }
 
-    private val midiReceiver = object : MidiReceiver() {
-        override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-            var i = offset
-            val end = offset + count
-            while (i < end) {
-                val status = msg[i].toInt() and 0xFF
-                if (status == 0xF8 || status == 0xFE) {
-                    i += 1
-                    continue
-                }
-                val cmd = status and 0xF0
-                val channel = status and 0x0F
+    private val pickSf2Launcher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val layer = pendingPickLayer
+        val copiedPath = Sf2Storage.copyUriToLayerSf2(this, uri, layer)
+        if (copiedPath != null) {
+            loadSf2IntoLayer(layer, copiedPath, 0)
+        }
+    }
 
-                when (cmd) {
-                    0x90 -> {
-                        if (i + 2 >= end) break
-                        val note = msg[i + 1].toInt() and 0x7F
-                        val vel = msg[i + 2].toInt() and 0x7F
-                        if (vel == 0) nativeNoteOff(note) else nativeNoteOn(note, vel)
-                        i += 3
-                    }
-                    0x80 -> {
-                        if (i + 2 >= end) break
-                        val note = msg[i + 1].toInt() and 0x7F
-                        nativeNoteOff(note)
-                        i += 3
-                    }
-                    0xB0 -> {
-                        if (i + 2 >= end) break
-                        val cc = msg[i + 1].toInt() and 0x7F
-                        val val7 = msg[i + 2].toInt() and 0x7F
-                        handleControlChange(channel, cc, val7)
-                        i += 3
-                    }
-                    0xC0 -> {
-                        if (i + 1 >= end) break
-                        val program = msg[i + 1].toInt() and 0x7F
-                        val targetLayer = channel.coerceIn(0, 3)
-                        nativeSetLayerPreset(targetLayer, program)
-                        i += 2
-                    }
-                    else -> i += 1
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        repeat(4) { idx ->
+            val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
+            val vol = prefs.getFloat("l${idx}_vol", 0.85f)
+            val preset = prefs.getInt("l${idx}_preset", 0)
+            val savedPath = prefs.getString("l${idx}_path", null)?.takeIf { File(it).exists() }
+            layersState.add(
+                LayerUiState(
+                    index = idx,
+                    enabled = enabled,
+                    volume = vol,
+                    presetIndex = preset,
+                    sf2Path = savedPath,
+                    presetName = if (savedPath != null) "Carregando..." else "Sem SF2"
+                )
+            )
+        }
+
+        engineReady = nativeInitEngine()
+        audioStatusState.value = if (engineReady) "Audio: OK" else "Audio: ERRO"
+
+        layersState.forEach { state ->
+            nativeSetLayerEnabled(state.index, state.enabled)
+            nativeSetLayerVolume(state.index, state.volume)
+            if (state.sf2Path != null && engineReady) {
+                loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
+            }
+        }
+
+        setupMidi()
+
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    StageScreen(
+                        audioStatus = audioStatusState.value,
+                        midiStatus = midiStatusState.value,
+                        selectedLayer = selectedLayerState.intValue,
+                        layers = layersState,
+                        onSelectLayer = { selectedLayerState.intValue = it },
+                        onToggleLayer = { idx, enabled ->
+                            nativeSetLayerEnabled(idx, enabled)
+                            prefs.edit().putBoolean("l${idx}_enabled", enabled).apply()
+                            updateLayer(idx) { it.copy(enabled = enabled) }
+                        },
+                        onVolumeChange = { idx, vol ->
+                            nativeSetLayerVolume(idx, vol)
+                            prefs.edit().putFloat("l${idx}_vol", vol).apply()
+                            updateLayer(idx) { it.copy(volume = vol) }
+                        },
+                        onPickSf2 = { idx ->
+                            pendingPickLayer = idx
+                            pickSf2Launcher.launch(arrayOf("*/*"))
+                        },
+                        onStepPreset = { idx, delta ->
+                            val current = layersState.getOrNull(idx) ?: return@StageScreen
+                            if (current.presetCount > 0) {
+                                val next = (current.presetIndex + delta + current.presetCount) % current.presetCount
+                                applyPresetToLayer(idx, next)
+                            }
+                        },
+                        onPanic = { nativeAllNotesOff() },
+                        onTestNote = { note, down ->
+                            if (down) nativeNoteOn(note, 100) else nativeNoteOff(note)
+                        }
+                    )
                 }
             }
         }
     }
 
-    private fun handleControlChange(channel: Int, cc: Int, value7: Int) {
-        val norm = value7 / 127f
-        when (cc) {
-            64 -> nativeSetSustain(value7 >= 64)
-            7, 11 -> {
-                val targetLayer = if (channel in 0..3) channel else activeLayerState.intValue
-                layerVolumes[targetLayer] = norm
-                nativeSetLayerVolume(targetLayer, norm)
-            }
-            in 20..23 -> {
-                val layer = cc - 20
-                layerVolumes[layer] = norm
-                nativeSetLayerVolume(layer, norm)
-            }
-            120, 123 -> nativeAllNotesOff()
+    private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
+        val ok = nativeLoadSoundFont(layer, path, presetIndex)
+        if (!ok) {
+            updateLayer(layer) { it.copy(presetName = "Erro SF2", presetCount = 0) }
+            return
         }
+        val count = nativeGetPresetCount(layer).coerceAtLeast(0)
+        val safeIdx = if (count > 0) presetIndex.coerceIn(0, count - 1) else 0
+        val name = if (count > 0) nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" } else "Sem presets"
+
+        if (persist) {
+            prefs.edit()
+                .putString("l${layer}_path", path)
+                .putInt("l${layer}_preset", safeIdx)
+                .apply()
+        }
+        updateLayer(layer) {
+            it.copy(
+                sf2Path = path,
+                presetIndex = safeIdx,
+                presetCount = count,
+                presetName = name
+            )
+        }
+    }
+
+    private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
+        val current = layersState.getOrNull(layer) ?: return
+        if (current.presetCount <= 0) return
+        val safeIdx = presetIndex.coerceIn(0, current.presetCount - 1)
+        nativeSetLayerPreset(layer, safeIdx)
+        val name = nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" }
+        prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
+        updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
+    }
+
+    private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
+        if (index in layersState.indices) {
+            layersState[index] = transform(layersState[index])
+        }
+    }
+
+    private fun setupMidi() {
+        val mgr = getSystemService(Context.MIDI_SERVICE) as? MidiManager ?: return
+        midiManager = mgr
+        mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, deviceCallback, mainHandler)
+        refreshMidiDevices()
+    }
+
+    private fun refreshMidiDevices() {
+        val mgr = midiManager ?: return
+        closeMidiResources()
+        val infos = mgr.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+        if (infos.isEmpty()) {
+            midiStatusState.value = "MIDI: aguardando USB/OTG"
+            return
+        }
+        infos.forEach { openMidiDevice(it) }
     }
 
     private fun openMidiDevice(info: MidiDeviceInfo) {
@@ -144,135 +246,155 @@ class MainActivity : ComponentActivity() {
             if (device == null) return@openDevice
             openDevices.add(device)
             val port = device.openOutputPort(0)
-            port?.connect(midiReceiver)
+            if (port != null) {
+                openPorts.add(port)
+                port.connect(midiReceiver)
+            }
             val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Teclado MIDI"
             mainHandler.post { midiStatusState.value = "MIDI conectado: $name" }
         }, mainHandler)
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val ok = nativeInitEngine()
-        for (i in 0 until 4) {
-            nativeSetLayerVolume(i, layerVolumes[i])
-            nativeSetLayerEnabled(i, layerEnabled[i])
-        }
-
-        midiManager = getSystemService(Context.MIDI_SERVICE) as? MidiManager
-        midiManager?.let { mgr ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, mainHandler::post, midiCallback)
-                mgr.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM).forEach { openMidiDevice(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                mgr.registerDeviceCallback(midiCallback, mainHandler)
-                @Suppress("DEPRECATION")
-                mgr.devices.forEach { openMidiDevice(it) }
-            }
-        }
-
-        setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    StageScreen(
-                        engineReady = ok,
-                        midiStatus = midiStatusState.value,
-                        activeLayer = activeLayerState.intValue,
-                        onSelectLayer = { activeLayerState.intValue = it },
-                        volumes = layerVolumes,
-                        enabled = layerEnabled,
-                        onVolumeChange = { idx, v ->
-                            layerVolumes[idx] = v
-                            nativeSetLayerVolume(idx, v)
-                        },
-                        onToggleLayer = { idx, on ->
-                            layerEnabled[idx] = on
-                            nativeSetLayerEnabled(idx, on)
-                        },
-                        onNoteOn = { note -> nativeNoteOn(note, 100) },
-                        onNoteOff = { note -> nativeNoteOff(note) },
-                        onPanic = { nativeAllNotesOff() }
-                    )
-                }
-            }
-        }
+    private fun closeMidiResources() {
+        openPorts.forEach { runCatching { it.close() } }
+        openPorts.clear()
+        openDevices.forEach { runCatching { it.close() } }
+        openDevices.clear()
     }
 
     override fun onDestroy() {
-        openDevices.forEach { runCatching { it.close() } }
-        openDevices.clear()
-        midiManager?.unregisterDeviceCallback(midiCallback)
         nativeAllNotesOff()
+        midiManager?.unregisterDeviceCallback(deviceCallback)
+        closeMidiResources()
         super.onDestroy()
+    }
+
+    external fun nativeInitEngine(): Boolean
+    external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
+    external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
+    external fun nativeSetLayerVolume(layer: Int, volume: Float)
+    external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
+    external fun nativeSetSustain(down: Boolean)
+    external fun nativeNoteOn(note: Int, velocity: Int)
+    external fun nativeNoteOff(note: Int)
+    external fun nativeAllNotesOff()
+    external fun nativeGetPresetCount(layer: Int): Int
+    external fun nativeGetPresetName(layer: Int, index: Int): String
+
+    companion object {
+        init {
+            System.loadLibrary("teclastm")
+        }
     }
 }
 
 @Composable
 private fun StageScreen(
-    engineReady: Boolean,
+    audioStatus: String,
     midiStatus: String,
-    activeLayer: Int,
+    selectedLayer: Int,
+    layers: List<LayerUiState>,
     onSelectLayer: (Int) -> Unit,
-    volumes: List<Float>,
-    enabled: List<Boolean>,
-    onVolumeChange: (Int, Float) -> Unit,
     onToggleLayer: (Int, Boolean) -> Unit,
-    onNoteOn: (Int) -> Unit,
-    onNoteOff: (Int) -> Unit,
-    onPanic: () -> Unit
+    onVolumeChange: (Int, Float) -> Unit,
+    onPickSf2: (Int) -> Unit,
+    onStepPreset: (Int, Int) -> Unit,
+    onPanic: () -> Unit,
+    onTestNote: (Int, Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "TECLAS-TM • Audio: ${if (engineReady) "OK" else "ERRO"}",
-                style = MaterialTheme.typography.titleMedium
-            )
+            Column {
+                Text("TECLAS-TM • $audioStatus", style = MaterialTheme.typography.titleMedium)
+                Text(midiStatus, style = MaterialTheme.typography.bodySmall)
+            }
             Button(onClick = onPanic) { Text("PANIC") }
         }
 
-        Text(text = midiStatus, style = MaterialTheme.typography.bodyMedium)
+        layers.forEach { layer ->
+            val isSelected = layer.index == selectedLayer
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectLayer(layer.index) },
+                            label = { Text("L${layer.index + 1}${if (isSelected) "*" else ""}") }
+                        )
+                        Switch(
+                            checked = layer.enabled,
+                            onCheckedChange = { onToggleLayer(layer.index, it) }
+                        )
+                        Slider(
+                            value = layer.volume,
+                            onValueChange = { onVolumeChange(layer.index, it) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = { onPickSf2(layer.index) }) { Text("SF2") }
+                    }
 
-        for (i in 0 until 4) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = { onSelectLayer(i) }) {
-                    Text(if (activeLayer == i) "L${i + 1}*" else "L${i + 1}")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (layer.presetCount > 0)
+                                "${layer.presetIndex + 1}/${layer.presetCount}: ${layer.presetName}"
+                            else
+                                layer.presetName,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { onStepPreset(layer.index, -1) },
+                                enabled = layer.presetCount > 0
+                            ) { Text("-") }
+                            OutlinedButton(
+                                onClick = { onStepPreset(layer.index, 1) },
+                                enabled = layer.presetCount > 0
+                            ) { Text("+") }
+                        }
+                    }
                 }
-                Switch(
-                    checked = enabled[i],
-                    onCheckedChange = { onToggleLayer(i, it) }
-                )
-                Slider(
-                    value = volumes[i],
-                    onValueChange = { onVolumeChange(i, it) },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(60 to "C4", 62 to "D4", 64 to "E4", 67 to "G4").forEach { (note, label) ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("C4" to 60, "D4" to 62, "E4" to 64, "G4" to 67).forEach { (label, note) ->
                 Button(
                     onClick = {
-                        onNoteOn(note)
-                        onNoteOff(note)
-                    }
-                ) {
-                    Text(label)
-                }
+                        onTestNote(note, true)
+                        mainHandlerPostOff(note, onTestNote)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text(label) }
             }
         }
     }
+}
+
+private fun mainHandlerPostOff(note: Int, onTestNote: (Int, Boolean) -> Unit) {
+    Handler(Looper.getMainLooper()).postDelayed({ onTestNote(note, false) }, 260L)
 }
