@@ -234,15 +234,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
-        val ok = nativeLoadSoundFont(layer, path, presetIndex)
+        if (layer !in layersState.indices || path.isBlank()) return
+        val file = java.io.File(path)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            updateLayer(layer) { it.copy(presetName = "SF2 ausente", presetCount = 0) }
+            return
+        }
+        val ok = runCatching { nativeLoadSoundFont(layer, path, presetIndex) }.getOrDefault(false)
         if (!ok) {
             updateLayer(layer) { it.copy(presetName = "Erro SF2", presetCount = 0) }
             return
         }
-        val count = nativeGetPresetCount(layer).coerceAtLeast(0)
+        val count = runCatching { nativeGetPresetCount(layer) }.getOrDefault(0).coerceAtLeast(0)
         val safeIdx = if (count > 0) presetIndex.coerceIn(0, count - 1) else 0
-        val name = if (count > 0) nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" } else "Sem presets"
-
+        val name = if (count > 0) {
+            runCatching { nativeGetPresetName(layer, safeIdx) }.getOrDefault("").ifBlank { "Preset $safeIdx" }
+        } else {
+            "Sem presets"
+        }
         if (persist) {
             prefs.edit()
                 .putString("l${layer}_path", path)
