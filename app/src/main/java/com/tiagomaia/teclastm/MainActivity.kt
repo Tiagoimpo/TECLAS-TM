@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
     private fun setupMidi() {
         val mgr = getSystemService(Context.MIDI_SERVICE) as? MidiManager ?: return
         midiManager = mgr
-        mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, deviceCallback, mainHandler)
+        mgr.registerDeviceCallback(MidiManager.TRANSPORT_MIDI_BYTE_STREAM, { cmd -> mainHandler.post(cmd) }, deviceCallback)
         refreshMidiDevices()
     }
 
