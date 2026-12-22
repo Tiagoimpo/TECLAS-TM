@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,6 +128,8 @@ fun SoundFontLibrarySheet(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
+            .statusBarsPadding()
+            .displayCutoutPadding()
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -132,6 +137,7 @@ fun SoundFontLibrarySheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
@@ -151,24 +157,25 @@ fun SoundFontLibrarySheet(
                 fontFamily = textFont,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(
                 onClick = onScanDownloads,
                 border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
             ) {
-                Text("Buscar Downloads", fontSize = 11.sp, maxLines = 1)
+                Text("Buscar Downloads", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
             Button(
                 onClick = onPickFile,
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black)
             ) {
-                Text("Importar .SF2", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Importar .SF2", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
             TextButton(onClick = onClose) {
-                Text("PALCO", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("PALCO", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
 
@@ -196,6 +203,8 @@ fun SoundFontLibrarySheet(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = if (style == LibraryVisorStyle.RETRO_LCD) FontFamily.Monospace else FontFamily.Default,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -237,6 +246,8 @@ fun SoundFontLibrarySheet(
                     color = if (onlyFavorites) Color(0xFFFACC15) else Color.White.copy(alpha = 0.8f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
                 )
             }
@@ -254,6 +265,8 @@ fun SoundFontLibrarySheet(
                     color = accentColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
                 )
             }
@@ -292,14 +305,11 @@ fun SoundFontLibrarySheet(
                         fontSize = 12.sp
                     )
                     if (searchQuery.isNotEmpty() || onlyFavorites) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = {
-                                searchQuery = ""
-                                onlyFavorites = false
-                            }) {
-                                Text("Limpar filtros", color = accentColor)
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
+                        TextButton(onClick = {
+                            searchQuery = ""
+                            onlyFavorites = false
+                        }) {
+                            Text("Limpar filtros", color = accentColor)
                         }
                     }
                 }
@@ -351,6 +361,30 @@ fun SoundFontLibrarySheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FavoriteStarButton(
+    favorite: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    fontSize: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (favorite) "★" else "☆",
+            color = if (favorite) activeColor else inactiveColor,
+            fontSize = fontSize.sp
+        )
     }
 }
 
@@ -406,11 +440,12 @@ private fun WorkstationVisor(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = if (entry.favorite) "★" else "☆",
-                        color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                        fontSize = 16.sp,
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
+                    FavoriteStarButton(
+                        favorite = entry.favorite,
+                        activeColor = Color(0xFFFACC15),
+                        inactiveColor = Color(0xFF64748B),
+                        fontSize = 16,
+                        onClick = { onToggleFavorite(entry) }
                     )
                 }
             }
@@ -501,10 +536,12 @@ private fun DigitalDeskVisor(
                             .clip(CircleShape)
                             .background(if (isSel) accent else Color(0xFF334155))
                     )
-                    Text(
-                        text = if (entry.favorite) "★" else "☆",
-                        color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
+                    FavoriteStarButton(
+                        favorite = entry.favorite,
+                        activeColor = Color(0xFFFACC15),
+                        inactiveColor = Color(0xFF64748B),
+                        fontSize = 15,
+                        onClick = { onToggleFavorite(entry) }
                     )
                 }
                 Text(
@@ -580,11 +617,12 @@ private fun VintageRackVisor(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
                 )
-                Text(
-                    text = if (entry.favorite) "★" else "☆",
-                    color = if (entry.favorite) accent else Color(0xFF786658),
-                    fontSize = 16.sp,
-                    modifier = Modifier.clickable { onToggleFavorite(entry) }
+                FavoriteStarButton(
+                    favorite = entry.favorite,
+                    activeColor = accent,
+                    inactiveColor = Color(0xFF786658),
+                    fontSize = 16,
+                    onClick = { onToggleFavorite(entry) }
                 )
             }
         }
@@ -642,12 +680,18 @@ private fun RetroLcdVisor(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    FavoriteStarButton(
+                        favorite = entry.favorite,
+                        activeColor = if (isSel) Color(0xFF0E1A0F) else accent,
+                        inactiveColor = if (isSel) Color(0xFF0E1A0F) else accent.copy(alpha = 0.75f),
+                        fontSize = 13,
+                        onClick = { onToggleFavorite(entry) }
+                    )
                     Text(
-                        text = String.format("%.1fM %s", mb, if (entry.favorite) "*" else " "),
+                        text = String.format("%.1fM", mb),
                         color = if (isSel) Color(0xFF0E1A0F) else accent.copy(alpha = 0.8f),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { onToggleFavorite(entry) }
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -701,16 +745,18 @@ private fun StagePadsVisor(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = String.format("%.1f MB • toque 2x p/ tocar", mb),
+                        text = String.format("%.1f MB • toque 2x p/ carregar", mb),
                         color = accent.copy(alpha = 0.85f),
                         fontSize = 11.sp
                     )
                 }
-                Text(
-                    text = if (entry.favorite) "★" else "☆",
-                    color = if (entry.favorite) Color(0xFFFACC15) else Color(0xFF64748B),
-                    fontSize = 20.sp,
-                    modifier = Modifier.align(Alignment.TopEnd).clickable { onToggleFavorite(entry) }
+                FavoriteStarButton(
+                    favorite = entry.favorite,
+                    activeColor = Color(0xFFFACC15),
+                    inactiveColor = Color(0xFF64748B),
+                    fontSize = 20,
+                    onClick = { onToggleFavorite(entry) },
+                    modifier = Modifier.align(Alignment.TopEnd)
                 )
             }
         }
