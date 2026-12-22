@@ -218,6 +218,10 @@ public:
         }
 
         drainMidiQueue();
+        const float expr = std::clamp(exprGain_, 0.0f, 1.0f);
+        if (expr < 0.999f) {
+            for (int i = 0; i < totalSamples; ++i) out[i] *= expr;
+        }
         const float compTarget = std::clamp(compGain_, 0.25f, 2.5f);
         for (int f = 0; f < numFrames; ++f) {
             int iL = f * 2, iR = iL + 1;
@@ -369,6 +373,7 @@ private:
     std::atomic<uint32_t> midiTail_{0};
     float exprGain_ = 1.0f;
     float modDepth_ = 0.0f;
+    int midiChannel_ = -1; // -1 = OMNI (todos os canais)
     float pitchBend_ = 0.0f;
 
 
@@ -387,6 +392,8 @@ public:
         while (t != h) {
             MidiEvent ev = midiRing_[t];
             uint8_t cmd = ev.status & 0xF0;
+            uint8_t ch = ev.status & 0x0F;
+            if (midiChannel_ >= 0 && cmd != 0xF0 && ch != (uint8_t)midiChannel_) { t = (t + 1) % MIDI_RING_SIZE; continue; }
             if (cmd == 0x90 && ev.d2 > 0) {
                 noteOn(ev.d1, ev.d2);
             } else if (cmd == 0x80 || (cmd == 0x90 && ev.d2 == 0)) {
@@ -413,6 +420,7 @@ public:
     }
     void setCompGain(float gain) { compGain_ = gain; }
     void setPitchBend(float norm) { pitchBend_ = std::clamp(norm, -1.0f, 1.0f); }
+    void setMidiChannel(int ch) { midiChannel_ = (ch >= 0 && ch <= 15) ? ch : -1; }
     void setSampleRate(int32_t sr) {
         if (sr == 44100 || sr == 48000) sampleRate_ = sr;
     }
@@ -542,4 +550,8 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeSetSampleRate(JNIEnv*, jobject, j
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativePushMidi(JNIEnv*, jobject, jint status, jint d1, jint d2) {
     gEngine.pushMidi((uint8_t)status, (uint8_t)d1, (uint8_t)d2);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetMidiChannel(JNIEnv*, jobject, jint ch) {
+    gEngine.setMidiChannel(ch);
 }

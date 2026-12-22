@@ -1001,6 +1001,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetCompGain(gain: Float)
     external fun nativeSetSampleRate(sampleRate: Int)
     external fun nativePushMidi(status: Int, data1: Int, data2: Int)
+    external fun nativeSetMidiChannel(ch: Int)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
