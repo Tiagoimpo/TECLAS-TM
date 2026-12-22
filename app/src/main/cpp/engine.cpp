@@ -16,6 +16,10 @@
 #include "third_party/tsf.h"
 #endif
 
+#if defined(USE_FLUIDLITE)
+#include "third_party/engine_v2/fluidlite_bridge.h"
+#endif
+
 #define LOG_TAG "TECLAS_TM_ENGINE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -259,12 +263,23 @@ public:
     void noteOn(int note, int velocity) {
         int velInt = std::clamp(velocity, 1, 127);
         float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
+        int curvedVel = std::clamp(static_cast<int>(vel * 127.0f), 1, 127);
+
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+#endif
+
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
+#if defined(USE_FLUIDLITE)
+            if (i == 0 && v2Bridge != nullptr) {
+                v2Bridge->noteOn(0, note, curvedVel);
+                continue;
+            }
+#endif
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
             if (layers_[i].synth) {
-                int curvedVel = std::clamp(static_cast<int>(vel * 127.0f), 1, 127);
                 fluid_synth_noteon(layers_[i].synth, 0, note, curvedVel);
             }
 #else
@@ -276,8 +291,17 @@ public:
     }
 
     void noteOff(int note) {
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+#endif
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
+#if defined(USE_FLUIDLITE)
+            if (i == 0 && v2Bridge != nullptr) {
+                v2Bridge->noteOff(0, note);
+                continue;
+            }
+#endif
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
             if (layers_[i].synth) {
@@ -405,15 +429,30 @@ public:
             scratch_.resize(totalSamples);
         }
 
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+#endif
+
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             float vol = layers_[i].volume.load(std::memory_order_relaxed);
             if (vol <= 0.0001f) continue;
 
+            std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
+
+#if defined(USE_FLUIDLITE)
+            if (i == 0 && v2Bridge != nullptr) {
+                v2Bridge->renderFloatStereo(scratch_.data(), numFrames);
+                for (int s = 0; s < totalSamples; ++s) {
+                    out[s] += scratch_[s] * vol;
+                }
+                continue;
+            }
+#endif
+
             std::unique_lock<std::mutex> l(layers_[i].mtx, std::try_to_lock);
             if (!l.owns_lock()) continue;
 
-            std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
 #if defined(USE_FLUIDSYNTH)
             if (!layers_[i].synth) continue;
             fluid_synth_write_float(layers_[i].synth, numFrames, scratch_.data(), 0, 2, scratch_.data(), 1, 2);
@@ -535,15 +574,15 @@ public:
             out[iL] = std::clamp(out[iL] * limiterGain_, -0.99f, 0.99f);
             out[iR] = std::clamp(out[iR] * limiterGain_, -0.99f, 0.99f);
         }
-            // Etapa 3 (ajuste): sem dupla saturação em série; garante faixa segura
-    for (int i = 0; i < totalSamples; ++i) {
-        float s = out[i];
-        if (s != s) s = 0.0f;
-        if (s > 0.95f) s = 0.95f;
-        if (s < -0.95f) s = -0.95f;
-        out[i] = s;
-    }
-    return oboe::DataCallbackResult::Continue;
+
+        for (int i = 0; i < totalSamples; ++i) {
+            float s = out[i];
+            if (s != s) s = 0.0f;
+            if (s > 0.95f) s = 0.95f;
+            if (s < -0.95f) s = -0.95f;
+            out[i] = s;
+        }
+        return oboe::DataCallbackResult::Continue;
     }
 
 private:
