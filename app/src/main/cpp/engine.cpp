@@ -7,9 +7,14 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <string>
 
+#if defined(USE_FLUIDSYNTH)
+#include <fluidsynth.h>
+#else
 #define TSF_IMPLEMENTATION
 #include "third_party/tsf.h"
+#endif
 
 #define LOG_TAG "TECLAS_TM_ENGINE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -22,9 +27,22 @@ constexpr float TSF_GAIN_DB = 3.0f;
 constexpr int DEFAULT_MAX_VOICES = 256;
 constexpr int MAX_VOICES_CAP = 512;
 
+struct PresetInfo {
+    int bank = 0;
+    int program = 0;
+    std::string name;
+};
+
 struct LayerSlot {
     std::mutex mtx;
+#if defined(USE_FLUIDSYNTH)
+    fluid_settings_t* settings = nullptr;
+    fluid_synth_t* synth = nullptr;
+    int sfontId = -1;
+    std::vector<PresetInfo> presets;
+#else
     tsf* font = nullptr;
+#endif
     int presetIndex = 0;
     std::atomic<float> volume{0.85f};
     std::atomic<bool> enabled{true};
@@ -33,6 +51,12 @@ struct LayerSlot {
 
 class TeclasAudioEngine : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
 public:
+    ~TeclasAudioEngine() {
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            destroyLayerSynth(i);
+        }
+    }
+
     bool start() {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (stream_ && isStreamActiveLocked()) return true;
@@ -67,15 +91,30 @@ public:
         int perLayer = std::clamp(clamped / std::max(1, activeLayers), 8, MAX_VOICES_CAP);
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
+#if defined(USE_FLUIDSYNTH)
+            if (layers_[i].synth) {
+                fluid_synth_set_polyphony(layers_[i].synth, perLayer);
+            }
+#else
             if (layers_[i].font) {
                 tsf_set_max_voices(layers_[i].font, perLayer);
             }
+#endif
         }
     }
 
     void setAudioProfile(int interp, int velCurve) {
         interpQuality_.store(std::clamp(interp, 0, 2), std::memory_order_relaxed);
         velCurveMode_.store(std::clamp(velCurve, 0, 2), std::memory_order_relaxed);
+#if defined(USE_FLUIDSYNTH)
+        int method = (interp <= 0) ? FLUID_INTERP_NONE : (interp == 1 ? FLUID_INTERP_LINEAR : FLUID_INTERP_4THORDER);
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].synth) {
+                fluid_synth_set_interp_method(layers_[i].synth, -1, method);
+            }
+        }
+#endif
     }
 
     void setReverbParams(float roomSize, float damping, float wet) {
@@ -90,6 +129,67 @@ public:
 
     bool loadSoundFont(int layer, const char* path, int presetIndex) {
         if (layer < 0 || layer >= MAX_LAYERS || !path) return false;
+#if defined(USE_FLUIDSYNTH)
+        fluid_settings_t* settings = new_fluid_settings();
+        if (!settings) return false;
+        fluid_settings_setnum(settings, "synth.sample-rate", static_cast<double>(sampleRate_));
+        fluid_settings_setint(settings, "synth.polyphony", maxVoices_.load(std::memory_order_relaxed));
+        fluid_settings_setint(settings, "synth.audio-channels", 1);
+        fluid_settings_setint(settings, "synth.audio-groups", 1);
+        fluid_settings_setint(settings, "synth.effects-channels", 1);
+        fluid_settings_setint(settings, "synth.reverb.active", 0);
+        fluid_settings_setint(settings, "synth.chorus.active", 0);
+
+        fluid_synth_t* synth = new_fluid_synth(settings);
+        if (!synth) {
+            delete_fluid_settings(settings);
+            return false;
+        }
+        int sfontId = fluid_synth_sfload(synth, path, 1);
+        if (sfontId == FLUID_FAILED) {
+            LOGE("FluidSynth falha ao carregar SF2 na camada %d: %s", layer, path);
+            delete_fluid_synth(synth);
+            delete_fluid_settings(settings);
+            return false;
+        }
+
+        std::vector<PresetInfo> presets;
+        fluid_sfont_t* sfont = fluid_synth_get_sfont_by_id(synth, sfontId);
+        if (sfont) {
+            fluid_sfont_iteration_start(sfont);
+            fluid_preset_t* preset = nullptr;
+            while ((preset = fluid_sfont_iteration_next(sfont)) != nullptr) {
+                PresetInfo info;
+                info.bank = fluid_preset_get_banknum(preset);
+                info.program = fluid_preset_get_num(preset);
+                const char* pName = fluid_preset_get_name(preset);
+                info.name = pName ? pName : "";
+                presets.push_back(info);
+            }
+        }
+        int safePreset = presets.empty() ? 0 : std::clamp(presetIndex, 0, static_cast<int>(presets.size()) - 1);
+        if (!presets.empty()) {
+            fluid_synth_program_select(synth, 0, sfontId, presets[safePreset].bank, presets[safePreset].program);
+        }
+
+        fluid_settings_t* oldSettings = nullptr;
+        fluid_synth_t* oldSynth = nullptr;
+        {
+            std::lock_guard<std::mutex> l(layers_[layer].mtx);
+            oldSettings = layers_[layer].settings;
+            oldSynth = layers_[layer].synth;
+            layers_[layer].settings = settings;
+            layers_[layer].synth = synth;
+            layers_[layer].sfontId = sfontId;
+            layers_[layer].presets = std::move(presets);
+            layers_[layer].presetIndex = safePreset;
+        }
+        if (oldSynth) delete_fluid_synth(oldSynth);
+        if (oldSettings) delete_fluid_settings(oldSettings);
+        LOGI("FluidSynth SF2 carregado camada %d preset %d (total %d)",
+             layer, safePreset, static_cast<int>(layers_[layer].presets.size()));
+        return true;
+#else
         tsf* loaded = tsf_load_filename(path);
         if (!loaded) {
             LOGE("Falha ao carregar SF2 na camada %d: %s", layer, path);
@@ -107,19 +207,29 @@ public:
             layers_[layer].presetIndex = safePreset;
         }
         if (old) tsf_close(old);
-        LOGI("SF2 carregado camada %d preset %d (total %d)", layer, safePreset, count);
+        LOGI("TSF SF2 carregado camada %d preset %d (total %d)", layer, safePreset, count);
         return true;
+#endif
     }
 
     void setLayerPreset(int layer, int presetIndex) {
         if (layer < 0 || layer >= MAX_LAYERS) return;
         std::lock_guard<std::mutex> l(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (!layers_[layer].synth || layers_[layer].presets.empty()) return;
+        int safeIdx = std::clamp(presetIndex, 0, static_cast<int>(layers_[layer].presets.size()) - 1);
+        layers_[layer].presetIndex = safeIdx;
+        fluid_synth_all_notes_off(layers_[layer].synth, -1);
+        const auto& p = layers_[layer].presets[safeIdx];
+        fluid_synth_program_select(layers_[layer].synth, 0, layers_[layer].sfontId, p.bank, p.program);
+#else
         if (!layers_[layer].font) return;
         int count = tsf_get_presetcount(layers_[layer].font);
         if (count > 0) {
             layers_[layer].presetIndex = std::clamp(presetIndex, 0, count - 1);
             tsf_note_off_all(layers_[layer].font);
         }
+#endif
     }
 
     void setLayerVolume(int layer, float vol01) {
@@ -136,17 +246,31 @@ public:
     void setSustain(bool down) {
         for (int i = 0; i < MAX_LAYERS; ++i) {
             layers_[i].sustain.store(down, std::memory_order_relaxed);
+#if defined(USE_FLUIDSYNTH)
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].synth) {
+                fluid_synth_cc(layers_[i].synth, 0, 64, down ? 127 : 0);
+            }
+#endif
         }
     }
 
     void noteOn(int note, int velocity) {
-        float vel = velocityCurve(velocity, velCurveMode_.load(std::memory_order_relaxed));
+        int velInt = std::clamp(velocity, 1, 127);
+        float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
+#if defined(USE_FLUIDSYNTH)
+            if (layers_[i].synth) {
+                int curvedVel = std::clamp(static_cast<int>(vel * 127.0f), 1, 127);
+                fluid_synth_noteon(layers_[i].synth, 0, note, curvedVel);
+            }
+#else
             if (layers_[i].font) {
                 tsf_note_on(layers_[i].font, layers_[i].presetIndex, note, vel);
             }
+#endif
         }
     }
 
@@ -154,36 +278,58 @@ public:
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
+#if defined(USE_FLUIDSYNTH)
+            if (layers_[i].synth) {
+                fluid_synth_noteoff(layers_[i].synth, 0, note);
+            }
+#else
             if (layers_[i].font) {
                 tsf_note_off(layers_[i].font, layers_[i].presetIndex, note);
             }
+#endif
         }
     }
 
     int getPresetCount(int layer) {
         if (layer < 0 || layer >= MAX_LAYERS) return 0;
         std::lock_guard<std::mutex> l(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        return static_cast<int>(layers_[layer].presets.size());
+#else
         if (!layers_[layer].font) return 0;
         return tsf_get_presetcount(layers_[layer].font);
+#endif
     }
 
-    const char* getPresetName(int layer, int index) {
+    std::string getPresetName(int layer, int index) {
         if (layer < 0 || layer >= MAX_LAYERS) return "";
         std::lock_guard<std::mutex> l(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].presets.empty()) return "";
+        int safeIdx = std::clamp(index, 0, static_cast<int>(layers_[layer].presets.size()) - 1);
+        return layers_[layer].presets[safeIdx].name;
+#else
         if (!layers_[layer].font) return "";
         int count = tsf_get_presetcount(layers_[layer].font);
         if (count <= 0) return "";
         int safeIdx = std::clamp(index, 0, count - 1);
         const char* name = tsf_get_presetname(layers_[layer].font, safeIdx);
-        return name ? name : "";
+        return name ? std::string(name) : "";
+#endif
     }
 
     void allNotesOff() {
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
+#if defined(USE_FLUIDSYNTH)
+            if (layers_[i].synth) {
+                fluid_synth_all_notes_off(layers_[i].synth, -1);
+            }
+#else
             if (layers_[i].font) {
                 tsf_note_off_all(layers_[i].font);
             }
+#endif
         }
     }
 
@@ -214,6 +360,15 @@ public:
 
     void setPitchBend(float norm) {
         pitchBend_.store(std::clamp(norm, -1.0f, 1.0f), std::memory_order_relaxed);
+#if defined(USE_FLUIDSYNTH)
+        int bendVal = std::clamp(static_cast<int>((norm + 1.0f) * 8192.0f), 0, 16383);
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            std::lock_guard<std::mutex> l(layers_[i].mtx);
+            if (layers_[i].synth) {
+                fluid_synth_pitch_bend(layers_[i].synth, 0, bendVal);
+            }
+        }
+#endif
     }
 
     void setMidiChannel(int ch) {
@@ -255,10 +410,16 @@ public:
             if (vol <= 0.0001f) continue;
 
             std::unique_lock<std::mutex> l(layers_[i].mtx, std::try_to_lock);
-            if (!l.owns_lock() || !layers_[i].font) continue;
+            if (!l.owns_lock()) continue;
 
             std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
+#if defined(USE_FLUIDSYNTH)
+            if (!layers_[i].synth) continue;
+            fluid_synth_write_float(layers_[i].synth, numFrames, scratch_.data(), 0, 2, scratch_.data(), 1, 2);
+#else
+            if (!layers_[i].font) continue;
             tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
+#endif
 
             for (int s = 0; s < totalSamples; ++s) {
                 out[s] += scratch_[s] * vol;
@@ -309,7 +470,7 @@ public:
         if (choWet > 0.001f || dlyWet > 0.001f) {
             constexpr int kDlyMask = 32767;
             constexpr int kDlyTapL = 14400, kDlyTapR = 16800;
-            const float phaseInc = (2.0f * 3.14159265f * 0.65f) / (float)std::max(sampleRate_, 8000);
+            const float phaseInc = (2.0f * 3.14159265f * 0.65f) / static_cast<float>(std::max(sampleRate_, 8000));
             for (int f = 0; f < numFrames; ++f) {
                 int iL = f * 2, iR = iL + 1;
                 if (iR >= totalSamples) break;
@@ -317,8 +478,8 @@ public:
                 if (choWet > 0.001f) {
                     float lfoL = std::sin(chorusPhase_);
                     float lfoR = std::sin(chorusPhase_ + 1.5707963f);
-                    int tapL = (int)(560.0f + lfoL * 220.0f);
-                    int tapR = (int)(620.0f + lfoR * 220.0f);
+                    int tapL = static_cast<int>(560.0f + lfoL * 220.0f);
+                    int tapR = static_cast<int>(620.0f + lfoR * 220.0f);
                     float cL = delayBufL_[(dIdx - tapL) & kDlyMask];
                     float cR = delayBufR_[(dIdx - tapR) & kDlyMask];
                     out[iL] += cL * choWet * 0.6f;
@@ -377,6 +538,28 @@ public:
     }
 
 private:
+    void destroyLayerSynth(int layer) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        std::lock_guard<std::mutex> l(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].synth) {
+            delete_fluid_synth(layers_[layer].synth);
+            layers_[layer].synth = nullptr;
+        }
+        if (layers_[layer].settings) {
+            delete_fluid_settings(layers_[layer].settings);
+            layers_[layer].settings = nullptr;
+        }
+        layers_[layer].presets.clear();
+        layers_[layer].sfontId = -1;
+#else
+        if (layers_[layer].font) {
+            tsf_close(layers_[layer].font);
+            layers_[layer].font = nullptr;
+        }
+#endif
+    }
+
     bool isStreamActiveLocked() const {
         if (!stream_) return false;
         auto state = stream_->getState();
@@ -436,14 +619,21 @@ private:
 
         sampleRate_ = stream_->getSampleRate() > 0 ? stream_->getSampleRate() : sr;
         setPolyphonyLimit(maxVoices_.load(std::memory_order_relaxed));
+#if !defined(USE_FLUIDSYNTH)
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
             if (layers_[i].font) {
                 configureFont(layers_[i].font);
             }
         }
-        LOGI("Oboe ativo (devId=%d, sr=%d, voices=%d)",
+#endif
+#if defined(USE_FLUIDSYNTH)
+        LOGI("Oboe ativo com backend FLUIDSYNTH (devId=%d, sr=%d, voices=%d)",
              stream_->getDeviceId(), sampleRate_, maxVoices_.load(std::memory_order_relaxed));
+#else
+        LOGI("Oboe ativo com backend TSF fallback (devId=%d, sr=%d, voices=%d)",
+             stream_->getDeviceId(), sampleRate_, maxVoices_.load(std::memory_order_relaxed));
+#endif
         return true;
     }
 
@@ -451,10 +641,12 @@ private:
         return devId != oboe::kUnspecified && devId != 0;
     }
 
+#if !defined(USE_FLUIDSYNTH)
     void configureFont(tsf* font) {
         tsf_set_output(font, TSF_STEREO_INTERLEAVED, sampleRate_, TSF_GAIN_DB);
         tsf_set_max_voices(font, maxVoices_.load(std::memory_order_relaxed));
     }
+#endif
 
     static float velocityCurve(int velocity, int mode) {
         float v = std::clamp(velocity / 127.0f, 0.0f, 1.0f);
@@ -470,7 +662,7 @@ private:
             MidiEvent ev = midiRing_[t];
             uint8_t cmd = ev.status & 0xF0;
             uint8_t ch = ev.status & 0x0F;
-            if (chFilter >= 0 && cmd != 0xF0 && ch != (uint8_t)chFilter) {
+            if (chFilter >= 0 && cmd != 0xF0 && ch != static_cast<uint8_t>(chFilter)) {
                 t = (t + 1) % MIDI_RING_SIZE;
                 continue;
             }
@@ -487,7 +679,7 @@ private:
                     allNotesOff();
                 }
             } else if (cmd == 0xE0) {
-                int bend = ((int)ev.d2 << 7) | (int)ev.d1;
+                int bend = (static_cast<int>(ev.d2) << 7) | static_cast<int>(ev.d1);
                 float norm = (bend - 8192) / 8192.0f;
                 setPitchBend(norm);
             }
@@ -634,8 +826,8 @@ JNIEXPORT jstring JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeGetPresetName(
     JNIEnv* env, jobject, jint layer, jint index
 ) {
-    const char* name = gEngine.getPresetName(layer, index);
-    return env->NewStringUTF(name);
+    std::string name = gEngine.getPresetName(layer, index);
+    return env->NewStringUTF(name.c_str());
 }
 
 JNIEXPORT jint JNICALL
@@ -675,7 +867,7 @@ JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativePushMidi(
     JNIEnv*, jobject, jint status, jint d1, jint d2
 ) {
-    gEngine.pushMidi((uint8_t)status, (uint8_t)d1, (uint8_t)d2);
+    gEngine.pushMidi(static_cast<uint8_t>(status), static_cast<uint8_t>(d1), static_cast<uint8_t>(d2));
 }
 
 JNIEXPORT void JNICALL
