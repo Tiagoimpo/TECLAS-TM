@@ -1338,7 +1338,7 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).weight(1f)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
