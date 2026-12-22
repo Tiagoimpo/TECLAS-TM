@@ -217,6 +217,28 @@ public:
             }
         }
 
+        const float lowGain = std::pow(10.0f, eqLowDb_ / 20.0f);
+        const float midGain = std::pow(10.0f, eqMidDb_ / 20.0f);
+        const float highGain = std::pow(10.0f, eqHighDb_ / 20.0f);
+        const float lowAlpha = 0.04f;
+        const float highAlpha = 0.25f;
+        for (int f = 0; f < numFrames; ++f) {
+            int iL = f * 2;
+            int iR = iL + 1;
+            if (iR >= totalSamples) break;
+            float l = out[iL] * compGain_;
+            float r = out[iR] * compGain_;
+            eqLowStateL_ += (l - eqLowStateL_) * lowAlpha;
+            eqLowStateR_ += (r - eqLowStateR_) * lowAlpha;
+            float lpL = eqLowStateL_, lpR = eqLowStateR_;
+            float hpL = l - lpL, hpR = r - lpR;
+            eqHighStateL_ += (hpL - eqHighStateL_) * highAlpha;
+            eqHighStateR_ += (hpR - eqHighStateR_) * highAlpha;
+            float hiL = hpL - eqHighStateL_, hiR = hpR - eqHighStateR_;
+            float midL = hpL - hiL, midR = hpR - hiR;
+            out[iL] = lpL * lowGain + midL * midGain + hiL * highGain;
+            out[iR] = lpR * lowGain + midR * midGain + hiR * highGain;
+        }
         // Limiter transparente de palco: sinal limpo ate 0.85, compressao rapida acima
         constexpr float threshold = 0.85f;
         constexpr float releaseCoeff = 0.002f;
@@ -261,6 +283,15 @@ private:
     LayerSlot layers_[MAX_LAYERS];
     std::vector<float> scratch_;
     float limiterGain_ = 1.0f;
+    float eqLowDb_ = 0.0f;
+    float eqMidDb_ = 0.0f;
+    float eqHighDb_ = 0.0f;
+    float eqLowStateL_ = 0.0f, eqLowStateR_ = 0.0f;
+    float eqHighStateL_ = 0.0f, eqHighStateR_ = 0.0f;
+    float reverbMix_ = 0.15f;
+    float chorusMix_ = 0.0f;
+    float delayMix_ = 0.0f;
+    float compGain_ = 1.0f;
 
 public:
     int32_t getXRuns() {
