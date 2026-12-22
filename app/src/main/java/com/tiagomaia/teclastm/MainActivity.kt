@@ -351,6 +351,7 @@ class MainActivity : ComponentActivity() {
         val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
         engineReady = nativeInitEngine()
+        runCatching { restoreAudioSettings() }
         val cfg = audioMidiConfigState.value
         if (engineReady && cfg.outputDeviceId != 0) {
             runCatching { nativeSetOutputDevice(cfg.outputDeviceId) }

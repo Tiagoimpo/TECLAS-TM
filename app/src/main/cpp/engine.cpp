@@ -555,3 +555,33 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeSetMidiChannel(JNIEnv*, jobject, jint ch) {
     gEngine.setMidiChannel(ch);
 }
+
+namespace {
+    int gPolyphonyLimit = 64;
+    int gInterpQuality = 1;
+    int gVelCurveMode = 1;
+    float gLayerVol[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    float gLayerRev[4]{0.35f, 0.35f, 0.35f, 0.35f};
+    float gLayerCho[4]{0.20f, 0.20f, 0.20f, 0.20f};
+    float gLayerDly[4]{0.15f, 0.15f, 0.15f, 0.15f};
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetPolyphonyLimit(JNIEnv*, jobject, jint limit) {
+    gPolyphonyLimit = limit < 8 ? 8 : (limit > 256 ? 256 : limit);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetAudioProfile(JNIEnv*, jobject, jint interp, jint velCurve) {
+    gInterpQuality = interp < 0 ? 0 : (interp > 2 ? 2 : interp);
+    gVelCurveMode = velCurve < 0 ? 0 : (velCurve > 2 ? 2 : velCurve);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerMix(JNIEnv*, jobject, jint layer, jfloat vol, jfloat rev, jfloat cho, jfloat dly) {
+    if (layer < 0 || layer >= 4) return;
+    gLayerVol[layer] = vol < 0.0f ? 0.0f : (vol > 2.0f ? 2.0f : vol);
+    gLayerRev[layer] = rev < 0.0f ? 0.0f : (rev > 1.0f ? 1.0f : rev);
+    gLayerCho[layer] = cho < 0.0f ? 0.0f : (cho > 1.0f ? 1.0f : cho);
+    gLayerDly[layer] = dly < 0.0f ? 0.0f : (dly > 1.0f ? 1.0f : dly);
+}
