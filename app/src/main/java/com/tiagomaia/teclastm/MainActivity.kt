@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
     private val openPorts = mutableListOf<MidiOutputPort>()
     private var engineReady = false
     private var pendingPickLayer = 0
+    private var activeDownloadReceiver: BroadcastReceiver? = null
     private val layersState = mutableStateListOf<LayerUiState>()
     private val selectedLayerState = mutableIntStateOf(0)
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
@@ -558,12 +559,14 @@ class MainActivity : ComponentActivity() {
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
                                     val targetLayer = selectedLayerState.intValue
-                                    scope.launch {
+                                    showLibrarySheet = false
+                                    scope.launch(Dispatchers.IO) {
                                         runCatching { sfLibrary.markUsed(entry.id) }
-                                        loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                        withContext(Dispatchers.Main) {
+                                            loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                        }
                                         refreshLibrary()
                                     }
-                                    showLibrarySheet = false
                                 },
                                 onClose = { showLibrarySheet = false }
                             )
@@ -705,23 +708,9 @@ class MainActivity : ComponentActivity() {
                             val cfg = audioMidiConfigState.value
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
-                                if (splitMode) {
-                                    val splitNote = keyboardPreset.startNote + 14
-                                    if (note < splitNote) {
-                                        nativeSetLayerEnabled(0, true)
-                                        nativeSetLayerEnabled(1, false)
-                                    } else {
-                                        nativeSetLayerEnabled(0, false)
-                                        nativeSetLayerEnabled(1, true)
-                                    }
-                                }
                                 nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
                             } else {
                                 nativeNoteOff(transposed)
-                                if (splitMode) {
-                                    nativeSetLayerEnabled(0, layersState.getOrNull(0)?.enabled ?: true)
-                                    nativeSetLayerEnabled(1, layersState.getOrNull(1)?.enabled ?: true)
-                                }
                             }
                         }
                     )
@@ -1041,6 +1030,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        activeDownloadReceiver?.let { rec ->
+            runCatching { unregisterReceiver(rec) }
+            activeDownloadReceiver = null
+        }
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
@@ -1208,6 +1201,69 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun startApkDownload(context: Context, apkUrl: String, fileName: String) {
+        activeDownloadReceiver?.let { prev ->
+            runCatching { context.unregisterReceiver(prev) }
+            activeDownloadReceiver = null
+        }
+
+        val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+        val destFile = File(destDir, fileName)
+        if (destFile.exists()) runCatching { destFile.delete() }
+
+        val uri = runCatching { Uri.parse(apkUrl) }.getOrNull() ?: return
+        val request = DownloadManager.Request(uri)
+            .setTitle(fileName)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
+
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        val downloadId = runCatching { dm?.enqueue(request) }.getOrNull()
+
+        if (downloadId == null || downloadId <= 0L) {
+            openUrlInBrowser(context, apkUrl)
+            return
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+                if (id != downloadId) return
+                runCatching { ctx.unregisterReceiver(this) }
+                if (activeDownloadReceiver === this) activeDownloadReceiver = null
+
+                val query = DownloadManager.Query().setFilterById(downloadId)
+                val cursor = dm?.query(query)
+                var status = DownloadManager.STATUS_FAILED
+                cursor?.use {
+                    if (it.moveToFirst()) {
+                        status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    }
+                }
+                if (status != DownloadManager.STATUS_SUCCESSFUL || !destFile.exists() || destFile.length() <= 0L) {
+                    openUrlInBrowser(ctx, apkUrl)
+                    return
+                }
+
+                val contentUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", destFile)
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { ctx.startActivity(installIntent) }.onFailure { openUrlInBrowser(ctx, apkUrl) }
+            }
+        }
+        activeDownloadReceiver = receiver
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED
+        )
     }
 }
 
@@ -1910,62 +1966,6 @@ private suspend fun fetchRemoteUpdate(url: String): RemoteUpdateInfo? = withCont
     } catch (_: Exception) {
         null
     }
-}
-
-private fun startApkDownload(context: Context, apkUrl: String, fileName: String) {
-    val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
-    val destFile = File(destDir, fileName)
-    if (destFile.exists()) runCatching { destFile.delete() }
-
-    val uri = runCatching { Uri.parse(apkUrl) }.getOrNull() ?: return
-    val request = DownloadManager.Request(uri)
-        .setTitle(fileName)
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
-        .setAllowedOverMetered(true)
-        .setAllowedOverRoaming(true)
-
-    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-    val downloadId = runCatching { dm?.enqueue(request) }.getOrNull()
-
-    if (downloadId == null || downloadId <= 0L) {
-        openUrlInBrowser(context, apkUrl)
-        return
-    }
-
-    val receiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context, intent: Intent) {
-            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-            if (id != downloadId) return
-            runCatching { ctx.unregisterReceiver(this) }
-
-            val query = DownloadManager.Query().setFilterById(downloadId)
-            val cursor = dm?.query(query)
-            var status = DownloadManager.STATUS_FAILED
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                }
-            }
-            if (status != DownloadManager.STATUS_SUCCESSFUL || !destFile.exists() || destFile.length() <= 0L) {
-                openUrlInBrowser(ctx, apkUrl)
-                return
-            }
-
-            val contentUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", destFile)
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { ctx.startActivity(installIntent) }.onFailure { openUrlInBrowser(ctx, apkUrl) }
-        }
-    }
-    ContextCompat.registerReceiver(
-        context,
-        receiver,
-        IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-        ContextCompat.RECEIVER_EXPORTED
-    )
 }
 
 private fun openUrlInBrowser(context: Context, url: String) {
