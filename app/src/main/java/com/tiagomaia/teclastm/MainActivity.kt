@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
     private var masterVolModeCurrent: String = "TOUCH"
     private var onMasterVolumeFromMidi: ((Float) -> Unit)? = null
     private val layerMidiCc = IntArray(4) { i -> 7 + i }
+    private var masterVolumeCache: Float = 0.9f
+    private val layerCcState = mutableStateListOf(7, 8, 9, 10)
     private var midiLearnLayerIndex: Int? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
@@ -195,55 +197,55 @@ class MainActivity : ComponentActivity() {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     nativeNoteOff(note)
                 }
-                    0xB0 -> {
-                        when (d1) {
-                            64 -> nativeSetSustain(d2 >= 64)
-                            120, 123 -> {
-                                nativeSetSustain(false)
-                                nativeAllNotesOff()
-                            }
-                            else -> {
-                                val vol = (d2 / 127f).coerceIn(0f, 1f)
-                                val learnIdx = midiLearnLayerIndex
-                                if (learnIdx != null && learnIdx in 0..3) {
-                                    layerMidiCc[learnIdx] = d1
-                                    midiLearnLayerIndex = null
-                                    prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
-                                    val master = masterVolumeCache
-                                    nativeSetLayerVolume(learnIdx, vol * master)
-                                    mainHandler.post {
-                                        if (learnIdx in layerCcState.indices) layerCcState[learnIdx] = d1
-                                        updateLayer(learnIdx) { it.copy(volume = vol) }
-                                    }
-                                } else {
-                                    var matched = false
-                                    for (i in 0..3) {
-                                        if (d1 == layerMidiCc[i]) {
-                                            matched = true
-                                            val master = masterVolumeCache
-                                            nativeSetLayerVolume(i, vol * master)
-                                            mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
-                                        }
-                                    }
-                                    if (!matched && d1 == 7) {
-                                        val layer = selectedLayerState.intValue
+                0xB0 -> {
+                    when (d1) {
+                        64 -> nativeSetSustain(d2 >= 64)
+                        120, 123 -> {
+                            nativeSetSustain(false)
+                            nativeAllNotesOff()
+                        }
+                        else -> {
+                            val vol = (d2 / 127f).coerceIn(0f, 1f)
+                            val learnIdx = midiLearnLayerIndex
+                            if (learnIdx != null && learnIdx in 0..3) {
+                                layerMidiCc[learnIdx] = d1
+                                midiLearnLayerIndex = null
+                                prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
+                                val master = masterVolumeCache
+                                nativeSetLayerVolume(learnIdx, vol * master)
+                                mainHandler.post {
+                                    if (learnIdx in layerCcState.indices) layerCcState[learnIdx] = d1
+                                    updateLayer(learnIdx) { it.copy(volume = vol) }
+                                }
+                            } else {
+                                var matched = false
+                                for (i in 0..3) {
+                                    if (d1 == layerMidiCc[i]) {
+                                        matched = true
                                         val master = masterVolumeCache
-                                        nativeSetLayerVolume(layer, vol * master)
-                                        mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
-                                    } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
-                                        if (midiLearnMasterActive) {
-                                            masterMidiCcLearned = d1
-                                            midiLearnMasterActive = false
-                                            prefs.edit().putInt("master_midi_cc", d1).apply()
-                                        }
-                                        if (masterVolModeCurrent == "MIDI") {
-                                            mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
-                                        }
+                                        nativeSetLayerVolume(i, vol * master)
+                                        mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
+                                    }
+                                }
+                                if (!matched && d1 == 7) {
+                                    val layer = selectedLayerState.intValue
+                                    val master = masterVolumeCache
+                                    nativeSetLayerVolume(layer, vol * master)
+                                    mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                                } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
+                                    if (midiLearnMasterActive) {
+                                        masterMidiCcLearned = d1
+                                        midiLearnMasterActive = false
+                                        prefs.edit().putInt("master_midi_cc", d1).apply()
+                                    }
+                                    if (masterVolModeCurrent == "MIDI") {
+                                        mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
                                     }
                                 }
                             }
                         }
                     }
+                }
                 0xC0 -> {
                     val layer = selectedLayerState.intValue
                     mainHandler.post { applyPresetToLayer(layer, d1) }
@@ -288,7 +290,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
-        for (i in 0..3) layerMidiCc[i] = prefs.getInt("l${i}_cc", 7 + i)
+        for (i in 0..3) {
+            val cc = prefs.getInt("l${i}_cc", 7 + i)
+            layerMidiCc[i] = cc
+            layerCcState[i] = cc
+        }
+        masterVolumeCache = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
         masterVolModeCurrent = prefs.getString("master_vol_mode", "TOUCH") ?: "TOUCH"
 
         audioMidiConfigState.value = AudioMidiConfig(
@@ -343,7 +350,7 @@ class MainActivity : ComponentActivity() {
         audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
             nativeSetLayerEnabled(state.index, state.enabled)
-            nativeSetLayerVolume(state.index, state.volume)
+            nativeSetLayerVolume(state.index, state.volume * masterVolumeCache)
             if (state.sf2Path != null && engineReady) {
                 loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
             }
@@ -358,7 +365,11 @@ class MainActivity : ComponentActivity() {
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
-            var masterVolume by remember { mutableStateOf(prefs.getFloat("master_vol", 0.9f)) }
+            var masterVolume by remember {
+                val v = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
+                masterVolumeCache = v
+                mutableStateOf(v)
+            }
             var keyboardPreset by remember {
                 val savedKey = prefs.getString("kb_preset", KeyboardPreset.COMPACT_22.name)
                 mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
@@ -367,8 +378,14 @@ class MainActivity : ComponentActivity() {
             var showKnobsRack by remember { mutableStateOf(true) }
 
             LaunchedEffect(Unit) {
+                for (i in 0..3) {
+                    val cc = prefs.getInt("l${i}_cc", 7 + i)
+                    layerMidiCc[i] = cc
+                    layerCcState[i] = cc
+                }
                 onMasterVolumeFromMidi = { vol ->
                     masterVolume = vol
+                    masterVolumeCache = vol
                     prefs.edit().putFloat("master_vol", vol).apply()
                     layersState.forEach { l ->
                         if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
@@ -534,9 +551,11 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
+                        layerCcs = layerCcState,
                         masterVolume = masterVolume,
                         onMasterVolumeChange = { vol ->
                             masterVolume = vol
+                            masterVolumeCache = vol
                             prefs.edit().putFloat("master_vol", vol).apply()
                             layersState.forEach { l ->
                                 if (l.enabled) nativeSetLayerVolume(l.index, l.volume * vol)
@@ -566,7 +585,7 @@ class MainActivity : ComponentActivity() {
                             updateLayer(idx) { it.copy(enabled = enabled) }
                         },
                         onVolumeChange = { idx, vol ->
-                            nativeSetLayerVolume(idx, vol * masterVolume)
+                            nativeSetLayerVolume(idx, vol * masterVolumeCache)
                             prefs.edit().putFloat("l${idx}_vol", vol).apply()
                             updateLayer(idx) { it.copy(volume = vol) }
                         },
@@ -608,9 +627,9 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onLearnLayerCc = { idx ->
-                        midiLearnLayerIndex = if (midiLearnLayerIndex == idx) null else idx
-                    },
-                    onPanic = { nativeAllNotesOff() },
+                            midiLearnLayerIndex = if (midiLearnLayerIndex == idx) null else idx
+                        },
+                        onPanic = { nativeAllNotesOff() },
                         onTestNote = { note, down ->
                             val cfg = audioMidiConfigState.value
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
@@ -991,6 +1010,7 @@ private fun StageScreen(
     midiStatus: String,
     selectedLayer: Int,
     layers: List<LayerUiState>,
+    layerCcs: List<Int> = listOf(7, 8, 9, 10),
     masterVolume: Float,
     onMasterVolumeChange: (Float) -> Unit,
     keyboardPreset: KeyboardPreset,
@@ -1046,6 +1066,7 @@ private fun StageScreen(
             layers.take(4).forEachIndexed { idx, layer ->
                 MixerChannelColumn(
                     layer = layer,
+                    ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
                     isSelected = idx == selectedLayer,
                     palette = palette,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -1238,6 +1259,7 @@ private fun KeyboardPresetButton(
 @Composable
 private fun MixerChannelColumn(
     layer: LayerUiState,
+    ccNumber: Int,
     isSelected: Boolean,
     palette: StagePalette,
     modifier: Modifier,
@@ -1301,7 +1323,7 @@ private fun MixerChannelColumn(
                 height = 92.dp
             )
         }
-        MiniBtn("CC", palette, true, onLearnCc)
+        MiniBtn("CC$ccNumber", palette, true, onLearnCc)
         Text(
             text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
             color = palette.textMuted,
@@ -1349,10 +1371,18 @@ private fun VerticalFader(
             .background(trackColor)
             .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
             .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val ratio = 1f - (offset.y / size.height.coerceAtLeast(1).toFloat())
+                    onValueChange(ratio.coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()
                     val delta = -dragAmount / size.height.coerceAtLeast(1)
-                    onValueChange((value + delta).coerceIn(0f, 1f))
+                    val target = (value + delta).coerceIn(0f, 1f)
+                    val smooth = value + (target - value) * 0.65f
+                    onValueChange(smooth.coerceIn(0f, 1f))
                 }
             },
         contentAlignment = Alignment.BottomCenter
