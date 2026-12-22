@@ -19,7 +19,8 @@ namespace {
 
 constexpr int MAX_LAYERS = 4;
 constexpr float TSF_GAIN_DB = 3.0f;
-constexpr int DEFAULT_MAX_VOICES = 96;
+constexpr int DEFAULT_MAX_VOICES = 256;
+constexpr int MAX_VOICES_CAP = 512;
 
 struct LayerSlot {
     std::mutex mtx;
@@ -57,12 +58,17 @@ public:
     }
 
     void setPolyphonyLimit(int limit) {
-        int clamped = std::clamp(limit, 8, 256);
+        int clamped = std::clamp(limit, 8, MAX_VOICES_CAP);
         maxVoices_.store(clamped, std::memory_order_relaxed);
+        int activeLayers = 0;
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (layers_[i].enabled.load(std::memory_order_relaxed)) activeLayers++;
+        }
+        int perLayer = std::clamp(clamped / std::max(1, activeLayers), 8, MAX_VOICES_CAP);
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
             if (layers_[i].font) {
-                tsf_set_max_voices(layers_[i].font, clamped);
+                tsf_set_max_voices(layers_[i].font, perLayer);
             }
         }
     }
@@ -124,6 +130,7 @@ public:
     void setLayerEnabled(int layer, bool enabled) {
         if (layer < 0 || layer >= MAX_LAYERS) return;
         layers_[layer].enabled.store(enabled, std::memory_order_relaxed);
+        setPolyphonyLimit(maxVoices_.load(std::memory_order_relaxed));
     }
 
     void setSustain(bool down) {
@@ -247,8 +254,8 @@ public:
             float vol = layers_[i].volume.load(std::memory_order_relaxed);
             if (vol <= 0.0001f) continue;
 
-            std::lock_guard<std::mutex> l(layers_[i].mtx);
-            if (!layers_[i].font) continue;
+            std::unique_lock<std::mutex> l(layers_[i].mtx, std::try_to_lock);
+            if (!l.owns_lock() || !layers_[i].font) continue;
 
             std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
             tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
@@ -428,6 +435,7 @@ private:
         }
 
         sampleRate_ = stream_->getSampleRate() > 0 ? stream_->getSampleRate() : sr;
+        setPolyphonyLimit(maxVoices_.load(std::memory_order_relaxed));
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
             if (layers_[i].font) {
