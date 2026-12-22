@@ -585,3 +585,22 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerMix(JNIEnv*, jobject, jin
     gLayerCho[layer] = cho < 0.0f ? 0.0f : (cho > 1.0f ? 1.0f : cho);
     gLayerDly[layer] = dly < 0.0f ? 0.0f : (dly > 1.0f ? 1.0f : dly);
 }
+
+namespace {
+    float gReverbRoomSize = 0.65f;
+    float gReverbDamping = 0.45f;
+    float gReverbWet = 0.35f;
+    int gCrossfadeSamples = 256;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetReverbParams(JNIEnv*, jobject, jfloat roomSize, jfloat damping, jfloat wet) {
+    gReverbRoomSize = roomSize < 0.0f ? 0.0f : (roomSize > 1.0f ? 1.0f : roomSize);
+    gReverbDamping = damping < 0.0f ? 0.0f : (damping > 1.0f ? 1.0f : damping);
+    gReverbWet = wet < 0.0f ? 0.0f : (wet > 1.0f ? 1.0f : wet);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetCrossfadeSamples(JNIEnv*, jobject, jint samples) {
+    gCrossfadeSamples = samples < 32 ? 32 : (samples > 4096 ? 4096 : samples);
+}
