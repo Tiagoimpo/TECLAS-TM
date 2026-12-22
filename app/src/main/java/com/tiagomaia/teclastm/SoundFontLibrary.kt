@@ -33,7 +33,7 @@ class SoundFontLibrary(private val context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             val path = obj.optString("filePath", "")
             val file = File(path)
-            if (!file.exists() || !file.isFile || file.length() <= 0L) continue
+            if (!isValidSf2File(file)) continue
             list.add(
                 SoundFontEntry(
                     id = obj.optString("id", sha256(path)),
@@ -69,7 +69,7 @@ class SoundFontLibrary(private val context: Context) {
             if (!dir.exists() || !dir.isDirectory) return@forEach
             dir.walkTopDown()
                 .maxDepth(2)
-                .filter { it.isFile && it.extension.equals("sf2", ignoreCase = true) && it.length() > 0L }
+                .filter { it.isFile && it.extension.equals("sf2", ignoreCase = true) && isValidSf2File(it) }
                 .forEach { candidates.add(it) }
         }
 
@@ -81,19 +81,26 @@ class SoundFontLibrary(private val context: Context) {
     }
 
     fun registerFile(source: File): SoundFontEntry? {
-        if (!source.exists() || !source.isFile || source.length() <= 0L) return null
+        if (!isValidSf2File(source)) return null
         val target = if (source.parentFile?.canonicalPath == storageDir.canonicalPath) {
             source
         } else {
             val safeName = sanitizeSf2Name(source.name)
             val dest = uniqueDestFile(safeName, source.length())
             if (!dest.exists()) {
+                val tmp = File(storageDir, "copy_${System.nanoTime()}_$safeName")
                 source.inputStream().use { input ->
-                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
                 }
+                if (!isValidSf2File(tmp)) {
+                    runCatching { tmp.delete() }
+                    return null
+                }
+                tmp.renameTo(dest)
             }
             dest
         }
+        if (!isValidSf2File(target)) return null
         return upsertEntry(
             title = target.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
             file = target
@@ -103,24 +110,26 @@ class SoundFontLibrary(private val context: Context) {
     fun importFromUri(uri: Uri): SoundFontEntry? {
         val displayName = queryDisplayName(uri) ?: "imported.sf2"
         val safeName = sanitizeSf2Name(displayName)
-        val staging = File(storageDir, "tmp_$safeName")
+        val staging = File(storageDir, "tmp_${System.nanoTime()}_$safeName")
         val bytesCopied = context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(staging).use { output -> input.copyTo(output) }
         } ?: return null
 
-        if (bytesCopied <= 0L || !staging.exists()) {
+        if (bytesCopied <= 0L || !isValidSf2File(staging)) {
             runCatching { staging.delete() }
             return null
         }
 
         val dest = uniqueDestFile(safeName, staging.length())
         if (dest.canonicalPath != staging.canonicalPath) {
-            if (dest.exists()) {
+            if (dest.exists() && isValidSf2File(dest)) {
                 runCatching { staging.delete() }
             } else {
+                if (dest.exists()) runCatching { dest.delete() }
                 staging.renameTo(dest)
             }
         }
+        if (!isValidSf2File(dest)) return null
         return upsertEntry(
             title = dest.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
             file = dest
@@ -139,6 +148,21 @@ class SoundFontLibrary(private val context: Context) {
         val entry = current[id] ?: return
         current[id] = entry.copy(lastUsedMs = System.currentTimeMillis())
         writeRawMap(current.values)
+    }
+
+    private fun isValidSf2File(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 128L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(4)
+                val read = input.read(header)
+                read == 4 &&
+                    header[0] == 'R'.code.toByte() &&
+                    header[1] == 'I'.code.toByte() &&
+                    header[2] == 'F'.code.toByte() &&
+                    header[3] == 'F'.code.toByte()
+            }
+        }.getOrDefault(false)
     }
 
     private fun upsertEntry(title: String, file: File): SoundFontEntry {
@@ -190,7 +214,7 @@ class SoundFontLibrary(private val context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             val path = obj.optString("filePath", "")
             val file = File(path)
-            if (!file.exists() || !file.isFile) continue
+            if (!isValidSf2File(file)) continue
             val id = obj.optString("id", sha256(path))
             map[id] = SoundFontEntry(
                 id = id,
@@ -217,7 +241,7 @@ class SoundFontLibrary(private val context: Context) {
                     .put("lastUsedMs", e.lastUsedMs)
             )
         }
-        prefs.edit().putString("entries_json", arr.toString()).apply()
+        prefs.edit().putString("entries_json", arr.toString()).commit()
     }
 
     private fun sha256(value: String): String {
