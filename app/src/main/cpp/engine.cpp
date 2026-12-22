@@ -5,7 +5,8 @@
 #include <mutex>
 #include <vector>
 #include <algorithm>
-namespace teclastm::v2 { class FluidLiteBridge; FluidLiteBridge* getActiveBridge(); }
+#include "third_party/engine_v2/fluidlite_bridge.h"
+namespace teclastm::v2 { FluidLiteBridge* getActiveBridge(); }
 
 #include <cmath>
 #include <memory>
