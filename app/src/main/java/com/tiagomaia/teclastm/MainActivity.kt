@@ -1015,6 +1015,17 @@ class MainActivity : ComponentActivity() {
             System.loadLibrary("teclastm")
         }
     }
+    private fun saveAudioPreset(name: String, lowDb: Float, midDb: Float, highDb: Float, rev: Float, cho: Float, dly: Float, comp: Float, sr: Int) {
+        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
+        prefs.edit()
+            .putString("active_preset", name)
+            .putFloat("${name}_low", lowDb).putFloat("${name}_mid", midDb).putFloat("${name}_high", highDb)
+            .putFloat("${name}_rev", rev).putFloat("${name}_cho", cho).putFloat("${name}_dly", dly)
+            .putFloat("${name}_comp", comp).putInt("${name}_sr", sr)
+            .apply()
+        runCatching { nativeSetEq(lowDb, midDb, highDb); nativeSetFxMix(rev, cho, dly); nativeSetCompGain(comp); nativeSetSampleRate(sr) }
+    }
+
 }
 
 private fun getCurrentVersionCode(context: Context): Long {
@@ -1857,15 +1868,3 @@ private fun Sf2LibraryDialog(
             }
         }
     }
-
-    private fun saveAudioPreset(name: String, lowDb: Float, midDb: Float, highDb: Float, rev: Float, cho: Float, dly: Float, comp: Float, sr: Int) {
-        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
-        prefs.edit()
-            .putString("active_preset", name)
-            .putFloat("${name}_low", lowDb).putFloat("${name}_mid", midDb).putFloat("${name}_high", highDb)
-            .putFloat("${name}_rev", rev).putFloat("${name}_cho", cho).putFloat("${name}_dly", dly)
-            .putFloat("${name}_comp", comp).putInt("${name}_sr", sr)
-            .apply()
-        runCatching { nativeSetEq(lowDb, midDb, highDb); nativeSetFxMix(rev, cho, dly); nativeSetCompGain(comp); nativeSetSampleRate(sr) }
-    }
-}
