@@ -100,6 +100,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 
 data class LayerUiState(
     val index: Int,
@@ -1976,4 +1978,44 @@ private fun openUrlInBrowser(context: Context, url: String) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+@Composable
+fun TeclasKnobControl(
+    label: String,
+    value: Float,
+    defaultValue: Float = 0.5f,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latestValue by rememberUpdatedState(value.coerceIn(0f, 1f))
+    val latestChange by rememberUpdatedState(onValueChange)
+    val sweep = 270f
+    val startAngle = 135f
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .sizeIn(minWidth = 64.dp, minHeight = 76.dp)
+            .pointerInput(label) {
+                detectTapGestures(
+                    onDoubleTap = { latestChange(defaultValue.coerceIn(0f, 1f)) }
+                )
+            }
+            .pointerInput(label) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    val next = (latestValue - (dragAmount / 140f)).coerceIn(0f, 1f)
+                    latestChange(next)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.size(52.dp)) {
+            val stroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(Color(0xFF233044), startAngle, sweep, false, style = stroke)
+            drawArc(Color(0xFF2CE6FF), startAngle, sweep * latestValue, false, style = stroke)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(text = label)
+    }
 }
