@@ -185,6 +185,12 @@ class MainActivity : ComponentActivity() {
         return (curved * 127.0).toInt().coerceIn(1, 127)
     }
 
+    private fun curveToNativeMode(curve: VelocityCurve): Int = when (curve) {
+        VelocityCurve.SOFT -> 0
+        VelocityCurve.NORMAL -> 1
+        VelocityCurve.HARD -> 2
+    }
+
     private val midiReceiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
             if (count <= 0) return
@@ -199,20 +205,31 @@ class MainActivity : ComponentActivity() {
             when (cmd) {
                 0x90 -> {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
-                    if (d2 == 0) nativeNoteOff(note) else nativeNoteOn(note, applyVelocityCurve(d2, cfg.velocityCurve))
+                    val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
+                    runCatching { nativePushMidi(status, note, vel) }
+                    if (vel == 0) nativeNoteOff(note) else nativeNoteOn(note, vel)
                 }
                 0x80 -> {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    runCatching { nativePushMidi(status, note, 0) }
                     nativeNoteOff(note)
+                }
+                0xE0 -> {
+                    runCatching { nativePushMidi(status, d1, d2) }
                 }
                 0xB0 -> {
                     when (d1) {
-                        64 -> nativeSetSustain(d2 >= 64)
+                        64 -> {
+                            runCatching { nativePushMidi(status, d1, d2) }
+                            nativeSetSustain(d2 >= 64)
+                        }
                         120, 123 -> {
+                            runCatching { nativePushMidi(status, d1, 0) }
                             nativeSetSustain(false)
                             nativeAllNotesOff()
                         }
                         else -> {
+                            runCatching { nativePushMidi(status, d1, d2) }
                             val vol = (d2 / 127f).coerceIn(0f, 1f)
                             val learnIdx = midiLearnLayerIndex
                             if (learnIdx != null && learnIdx in 0..3) {
@@ -295,6 +312,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyEngineConfig(cfg: AudioMidiConfig, reinitIfNeeded: Boolean = false) {
+        if (!engineReady && reinitIfNeeded) {
+            engineReady = runCatching { nativeInitEngine() }.getOrDefault(false)
+        }
+        runCatching {
+            nativeSetSampleRate(cfg.sampleRate)
+            nativeSetMidiChannel(if (cfg.midiChannelFilter in 1..16) cfg.midiChannelFilter - 1 else -1)
+            nativeSetAudioProfile(1, curveToNativeMode(cfg.velocityCurve))
+            if (engineReady) {
+                nativeSetOutputDevice(cfg.outputDeviceId)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
@@ -350,16 +381,19 @@ class MainActivity : ComponentActivity() {
         }
         val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
-        engineReady = nativeInitEngine()
-        runCatching { restoreAudioSettings() }
+
         val cfg = audioMidiConfigState.value
-        if (engineReady && cfg.outputDeviceId != 0) {
-            runCatching { nativeSetOutputDevice(cfg.outputDeviceId) }
-        }
+        engineReady = runCatching { nativeInitEngine() }.getOrDefault(false)
+        runCatching { restoreAudioSettings(velCurve = curveToNativeMode(cfg.velocityCurve)) }
+        applyEngineConfig(cfg, reinitIfNeeded = false)
+
         audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
-            nativeSetLayerEnabled(state.index, state.enabled)
-            nativeSetLayerVolume(state.index, state.volume * masterVolumeCache)
+            runCatching {
+                nativeSetLayerEnabled(state.index, state.enabled)
+                nativeSetLayerVolume(state.index, state.volume * masterVolumeCache)
+                nativeSetLayerMix(state.index, state.volume * masterVolumeCache, state.reverb, state.chorus, 0.15f)
+            }
             if (state.sf2Path != null && engineReady) {
                 loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
             }
@@ -460,23 +494,28 @@ class MainActivity : ComponentActivity() {
                                 midiStatus = midiStatusState.value,
                                 palette = palette,
                                 onSave = { updated ->
-                                    audioMidiConfigState.value = updated
+                                    val xruns = runCatching { nativeGetXRuns() }.getOrDefault(updated.xrunsCount)
+                                    val savedCfg = updated.copy(xrunsCount = xruns)
+                                    audioMidiConfigState.value = savedCfg
                                     prefs.edit()
-                                        .putInt("cfg_sr", updated.sampleRate)
-                                        .putInt("cfg_buf", updated.bufferFrames)
-                                        .putString("cfg_lat", updated.latencyMode.name)
-                                        .putInt("cfg_midi_ch", updated.midiChannelFilter)
-                                        .putInt("cfg_transpose", updated.transposeSemitones)
-                                        .putString("cfg_vel", updated.velocityCurve.name)
-                                        .putInt("cfg_xruns", nativeGetXRuns())
-                                        .putInt("audio_output_device_id", updated.outputDeviceId)
-                                        .putString("audio_output_device_name", updated.outputDeviceName)
+                                        .putInt("cfg_sr", savedCfg.sampleRate)
+                                        .putInt("cfg_buf", savedCfg.bufferFrames)
+                                        .putString("cfg_lat", savedCfg.latencyMode.name)
+                                        .putInt("cfg_midi_ch", savedCfg.midiChannelFilter)
+                                        .putInt("cfg_transpose", savedCfg.transposeSemitones)
+                                        .putString("cfg_vel", savedCfg.velocityCurve.name)
+                                        .putInt("cfg_xruns", xruns)
+                                        .putInt("audio_output_device_id", savedCfg.outputDeviceId)
+                                        .putString("audio_output_device_name", savedCfg.outputDeviceName)
                                         .apply()
-                                    if (engineReady) {
-                                        runCatching { nativeSetOutputDevice(updated.outputDeviceId) }
+                                    applyEngineConfig(savedCfg, reinitIfNeeded = true)
+                                    layersState.forEach { state ->
+                                        if (state.sf2Path != null && engineReady) {
+                                            loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
+                                        }
                                     }
                                     audioStatusState.value = if (engineReady) {
-                                        "Audio: ${updated.sampleRate / 1000}k/${updated.bufferFrames}"
+                                        "Audio: ${savedCfg.sampleRate / 1000}k/${savedCfg.bufferFrames}"
                                     } else {
                                         "Audio: ERRO"
                                     }
@@ -609,7 +648,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onUpdateKnob = { idx, kind, value ->
                             updateLayer(idx) { layer ->
-                                when (kind) {
+                                val next = when (kind) {
                                     "pan" -> {
                                         prefs.edit().putFloat("l${idx}_pan", value).apply()
                                         layer.copy(pan = value)
@@ -631,6 +670,16 @@ class MainActivity : ComponentActivity() {
                                         layer.copy(chorus = value)
                                     }
                                 }
+                                runCatching {
+                                    nativeSetLayerMix(
+                                        idx,
+                                        next.volume * masterVolumeCache,
+                                        next.reverb,
+                                        next.chorus,
+                                        0.15f
+                                    )
+                                }
+                                next
                             }
                         },
                         onPickSf2 = { idx ->
@@ -754,14 +803,14 @@ class MainActivity : ComponentActivity() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(44100, 48000).forEach { sr ->
                             MiniBtn(
-                                text = "${sr / 1000} kHz",
+                                text = if (draft.sampleRate == sr) "✓ ${sr / 1000} kHz" else "${sr / 1000} kHz",
                                 palette = palette,
                                 enabled = true
                             ) { draft = draft.copy(sampleRate = sr) }
                         }
                         listOf(128, 256, 512).forEach { buf ->
                             MiniBtn(
-                                text = "$buf buf",
+                                text = if (draft.bufferFrames == buf) "✓ $buf buf" else "$buf buf",
                                 palette = palette,
                                 enabled = true
                             ) { draft = draft.copy(bufferFrames = buf) }
@@ -1065,17 +1114,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveAudioPreset(name: String, lowDb: Float, midDb: Float, highDb: Float, rev: Float, cho: Float, dly: Float, comp: Float, sr: Int) {
-        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
-        prefs.edit()
-            .putString("active_preset", name)
-            .putFloat("${name}_low", lowDb).putFloat("${name}_mid", midDb).putFloat("${name}_high", highDb)
-            .putFloat("${name}_rev", rev).putFloat("${name}_cho", cho).putFloat("${name}_dly", dly)
-            .putFloat("${name}_comp", comp).putInt("${name}_sr", sr)
-            .apply()
-        runCatching { nativeSetEq(lowDb, midDb, highDb); nativeSetFxMix(rev, cho, dly); nativeSetCompGain(comp); nativeSetSampleRate(sr) }
-    }
-
     @Composable
     private fun Sf2LibraryDialog(
         layerIndex: Int,
@@ -1164,66 +1202,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun applyAudioSettingsConfig(
-        context: Context,
-        sampleRate: Int,
-        bufferFrames: Int,
-        interpQuality: Int,
-        polyphony: Int,
-        lowLatency: Boolean,
-        outputDeviceId: Int,
-        profile: String
-    ) {
-        val velCurve = when (profile.uppercase()) {
-            "SOFT", "CHURCH", "PIANO" -> 1
-            "HARD", "SYNTH" -> 2
-            else -> 0
-        }
-        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putInt("sample_rate", sampleRate)
-            .putInt("buffer_frames", bufferFrames)
-            .putInt("interp_quality", interpQuality)
-            .putInt("polyphony", polyphony)
-            .putBoolean("low_latency", lowLatency)
-            .putInt("output_device_id", outputDeviceId)
-            .putString("profile", profile)
-            .apply()
-        runCatching {
-            nativeSetSampleRate(sampleRate)
-            nativeSetPolyphonyLimit(polyphony)
-            nativeSetAudioProfile(interpQuality, velCurve)
-            if (outputDeviceId != 0) nativeSetOutputDevice(outputDeviceId)
-        }
-    }
-
-    private fun showAudioSettingsDialog(context: Context, onApplied: () -> Unit = {}) {
-        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
-        val curSr = prefs.getInt("sample_rate", 48000)
-        val curPoly = prefs.getInt("polyphony", 64)
-        val curInterp = prefs.getInt("interp_quality", 1)
-        val curDev = prefs.getInt("output_device_id", 0)
-        val curProf = prefs.getString("profile", "CHURCH") ?: "CHURCH"
-        val profiles = arrayOf("CHURCH", "PIANO", "SYNTH", "SOFT", "HARD")
-        val idx = profiles.indexOfFirst { it.equals(curProf, true) }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(context)
-            .setTitle("Configuracoes de Audio")
-            .setSingleChoiceItems(profiles, idx) { dlg, which ->
-                val chosen = profiles[which]
-                val sr = if (chosen == "SYNTH") 44100 else curSr
-                val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
-                applyAudioSettingsConfig(context, sr, 128, curInterp, poly, true, curDev, chosen)
-                runCatching {
-                    nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f)
-                    nativeSetCrossfadeSamples(256)
-                }
-                onApplied()
-                dlg.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
     }
 }
 
@@ -1583,7 +1561,6 @@ private fun ChannelOledVisor(
     isSelected: Boolean,
     onVolumeChange: (Float) -> Unit,
     onLearnCc: () -> Unit,
-    onOpenLibrary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vol = layer.volume.coerceIn(0f, 1f)
