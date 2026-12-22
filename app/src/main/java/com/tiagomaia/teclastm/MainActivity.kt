@@ -1918,6 +1918,7 @@ private fun Sf2LibraryDialog(
     }
 
     private fun applyAudioSettingsConfig(
+        context: Context,
         sampleRate: Int,
         bufferFrames: Int,
         interpQuality: Int,
@@ -1931,7 +1932,7 @@ private fun Sf2LibraryDialog(
             "HARD", "SYNTH" -> 2
             else -> 0
         }
-        val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
         prefs.edit()
             .putInt("sample_rate", sampleRate)
             .putInt("buffer_frames", bufferFrames)
@@ -1950,7 +1951,7 @@ private fun Sf2LibraryDialog(
     }
 
     private fun showAudioSettingsDialog(context: android.content.Context, onApplied: () -> Unit = {}) {
-        val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
         val curSr = prefs.getInt("sample_rate", 48000)
         val curPoly = prefs.getInt("polyphony", 64)
         val curInterp = prefs.getInt("interp_quality", 1)
@@ -1964,7 +1965,7 @@ private fun Sf2LibraryDialog(
                 val chosen = profiles[which]
                 val sr = if (chosen == "SYNTH") 44100 else curSr
                 val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
-                applyAudioSettingsConfig(sr, 128, curInterp, poly, true, curDev, chosen)
+                applyAudioSettingsConfig(context, sr, 128, curInterp, poly, true, curDev, chosen)
                 runCatching {
                     nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f)
                     nativeSetCrossfadeSamples(256)
