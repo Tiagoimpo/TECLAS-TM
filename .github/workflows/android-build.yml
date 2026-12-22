@@ -37,7 +37,7 @@ jobs:
 
       - name: Decode keystore if configured
         env:
-          KEYSTORE_B64: ${{ secrets.TECLAS_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ secrets.TECLAS_TM }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             KS_OUT="$RUNNER_TEMP/teclas-fixed.jks"
