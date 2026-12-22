@@ -1368,6 +1368,7 @@ private fun ChannelOledVisor(
     isSelected: Boolean,
     onVolumeChange: (Float) -> Unit,
     onLearnCc: () -> Unit,
+    onOpenLibrary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vol = layer.volume.coerceIn(0f, 1f)
@@ -1390,6 +1391,17 @@ private fun ChannelOledVisor(
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                .pointerInput(onVolumeChange) {
+                    var dragVol = layer.volume.coerceIn(0f, 1f)
+                    detectVerticalDragGestures(
+                        onDragStart = { dragVol = layer.volume.coerceIn(0f, 1f) },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragVol = (dragVol - (dragAmount / 180f)).coerceIn(0f, 1f)
+                            onVolumeChange(dragVol)
+                        }
+                    )
+                }
             .padding(6.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
