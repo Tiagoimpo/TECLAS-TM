@@ -100,8 +100,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
 
 data class LayerUiState(
     val index: Int,
