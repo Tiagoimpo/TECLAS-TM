@@ -41,7 +41,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             KS_OUT="$RUNNER_TEMP/teclas-fixed.jks"
-          echo "$KEYSTORE_B64" | base64 -d > "$KS_OUT"
+          printf "%s" "$KEYSTORE_B64" | tr -d "\r\n " | base64 -d > "$KS_OUT" || { echo "WARN: TECLAS_TM base64 invalido, seguindo sem keystore"; rm -f "$KS_OUT"; }
           fi
           if [ -f "$KS_OUT" ]; then echo "KEYSTORE_PATH=$KS_OUT" >> "$GITHUB_ENV"; fi
 
