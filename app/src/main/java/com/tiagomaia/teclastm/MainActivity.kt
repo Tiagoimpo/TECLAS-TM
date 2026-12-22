@@ -52,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -109,6 +110,13 @@ data class LayerUiState(
     val presetName: String = "Sem SF2",
     val sf2Path: String? = null
 )
+
+enum class VisorStyle(val label: String) {
+    OLED_PRO("OLED Pro"),
+    VU_ANALOG("VU Analógico"),
+    NEON_BAR("Barra Neon"),
+    MINIMAL_LCD("Minimal LCD")
+}
 
 enum class KeyboardPreset(val label: String, val startNote: Int, val whiteKeys: Int) {
     COMPACT_22("22 Teclas", 48, 22),
@@ -376,6 +384,10 @@ class MainActivity : ComponentActivity() {
             }
             var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
             var showKnobsRack by remember { mutableStateOf(true) }
+            var visorStyle by remember {
+                val savedVisor = prefs.getString("visor_style", VisorStyle.OLED_PRO.name)
+                mutableStateOf(runCatching { VisorStyle.valueOf(savedVisor ?: "") }.getOrDefault(VisorStyle.OLED_PRO))
+            }
 
             LaunchedEffect(Unit) {
                 for (i in 0..3) {
@@ -543,6 +555,11 @@ class MainActivity : ComponentActivity() {
 
                     StageScreen(
                         palette = palette,
+                        visorStyle = visorStyle,
+                        onSelectVisor = { style ->
+                            visorStyle = style
+                            prefs.edit().putString("visor_style", style.name).apply()
+                        },
                         onSelectTheme = { id ->
                             themeIdState.value = id
                             prefs.edit().putString("theme_id", id.name).apply()
@@ -1005,6 +1022,8 @@ private fun getCurrentVersionCode(context: Context): Long {
 @Composable
 private fun StageScreen(
     palette: StagePalette,
+    visorStyle: VisorStyle = VisorStyle.OLED_PRO,
+    onSelectVisor: (VisorStyle) -> Unit = {},
     onSelectTheme: (StageThemeId) -> Unit,
     audioStatus: String,
     midiStatus: String,
@@ -1046,7 +1065,13 @@ private fun StageScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ThemeExpandButton(current = palette.id, palette = palette, onSelect = onSelectTheme)
+            ThemeExpandButton(
+                current = palette.id,
+                palette = palette,
+                visorStyle = visorStyle,
+                onSelectVisor = onSelectVisor,
+                onSelect = onSelectTheme
+            )
             MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
             MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
             KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
@@ -1074,6 +1099,7 @@ private fun StageScreen(
                     onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { vol -> onVolumeChange(idx, vol) },
                     onPickSf2 = { onPickSf2(idx) },
+                    visorStyle = visorStyle,
                     onStepPreset = { delta -> onStepPreset(idx, delta) },
                     onLearnCc = { onLearnLayerCc(idx) }
                 )
@@ -1267,6 +1293,7 @@ private fun MixerChannelColumn(
     onToggle: () -> Unit,
     onVolume: (Float) -> Unit,
     onPickSf2: () -> Unit,
+    visorStyle: VisorStyle = VisorStyle.OLED_PRO,
     onStepPreset: (Int) -> Unit,
     onLearnCc: () -> Unit = {}
 ) {
@@ -1303,37 +1330,15 @@ private fun MixerChannelColumn(
                 fontWeight = FontWeight.Bold
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().height(92.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            VerticalFader(
-                value = layer.volume,
-                accent = palette.accent,
-                glow = palette.glow,
-                trackColor = palette.bg,
-                onValueChange = onVolume,
-                height = 92.dp
-            )
-            LedMeter(
-                level = if (layer.enabled) layer.volume else 0f,
-                accent = palette.accentSecondary,
-                danger = palette.danger,
-                height = 92.dp
-            )
-        }
-        MiniBtn("CC$ccNumber", palette, true, onLearnCc)
-        Text(
-            text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
-            color = palette.textMuted,
-            style = MaterialTheme.typography.labelSmall
-        )
-        Text(
-            text = layer.presetName,
-            color = palette.textPrimary,
-            maxLines = 1,
-            style = MaterialTheme.typography.labelSmall
+        ChannelOledVisor(
+            layer = layer,
+            ccNumber = ccNumber,
+            visorStyle = visorStyle,
+            palette = palette,
+            isSelected = isSelected,
+            onVolumeChange = onVolume,
+            onLearnCc = onLearnCc,
+            modifier = Modifier.fillMaxWidth().weight(1f)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
@@ -1350,6 +1355,155 @@ private fun MixerChannelColumn(
             contentAlignment = Alignment.Center
         ) {
             Text("SF2", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun ChannelOledVisor(
+    layer: LayerUiState,
+    ccNumber: Int,
+    visorStyle: VisorStyle,
+    palette: StagePalette,
+    isSelected: Boolean,
+    onVolumeChange: (Float) -> Unit,
+    onLearnCc: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val vol = layer.volume.coerceIn(0f, 1f)
+    val pct = (vol * 100).toInt()
+    val borderColor = when (visorStyle) {
+        VisorStyle.OLED_PRO -> if (isSelected) palette.accent else palette.border.copy(alpha = 0.7f)
+        VisorStyle.VU_ANALOG -> Color(0xFFD97706)
+        VisorStyle.NEON_BAR -> palette.accentSecondary
+        VisorStyle.MINIMAL_LCD -> palette.textMuted.copy(alpha = 0.65f)
+    }
+    val bgColor = when (visorStyle) {
+        VisorStyle.OLED_PRO -> Color(0xFF070A10)
+        VisorStyle.VU_ANALOG -> Color(0xFF1A1207)
+        VisorStyle.NEON_BAR -> palette.bg.copy(alpha = 0.95f)
+        VisorStyle.MINIMAL_LCD -> Color(0xFF111827)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .padding(6.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = layer.presetName.ifBlank { "Sem SF2" },
+                color = if (layer.enabled) palette.textPrimary else palette.textMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "$pct%",
+                color = palette.accent,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.surface.copy(alpha = 0.75f))
+                .pointerInput(layer.index, vol) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        onVolumeChange(ratio)
+                    }
+                }
+                .pointerInput(layer.index, vol) {
+                    detectVerticalDragGestures { change, dragAmount ->
+                        change.consume()
+                        val delta = -dragAmount / 90f
+                        val target = (vol + delta).coerceIn(0f, 1f)
+                        val smooth = vol + (target - vol) * 0.65f
+                        onVolumeChange(smooth.coerceIn(0f, 1f))
+                    }
+                }
+        ) {
+            when (visorStyle) {
+                VisorStyle.OLED_PRO -> {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val segs = 12
+                        val activeSegs = (vol * segs).toInt()
+                        repeat(segs) { i ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (i < activeSegs) palette.accent else palette.surfaceAlt.copy(alpha = 0.4f))
+                            )
+                        }
+                    }
+                }
+                VisorStyle.VU_ANALOG -> {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        drawLine(Color(0xFF4B5563), Offset(0f, h * 0.9f), Offset(w, h * 0.9f), 2f)
+                        drawLine(Color(0xFFF59E0B), Offset(0f, h * 0.9f), Offset(w * vol, h * 0.18f), 4f, StrokeCap.Round)
+                    }
+                }
+                VisorStyle.NEON_BAR -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(vol.coerceAtLeast(0.03f))
+                            .background(Brush.horizontalGradient(listOf(palette.accentSecondary, palette.accent, palette.glow)))
+                    )
+                }
+                VisorStyle.MINIMAL_LCD -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(vol.coerceAtLeast(0.03f))
+                            .background(palette.textPrimary.copy(alpha = 0.85f))
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
+                color = palette.textMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = "CC$ccNumber",
+                color = palette.accentSecondary,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onLearnCc() }
+            )
         }
     }
 }
@@ -1405,32 +1559,6 @@ private fun VerticalFader(
 }
 
 @Composable
-private fun LedMeter(level: Float, accent: Color, danger: Color, height: Dp) {
-    val segments = 12
-    val lit = (level * segments).toInt().coerceIn(0, segments)
-    Column(
-        modifier = Modifier.height(height),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        for (i in segments downTo 1) {
-            val color = when {
-                i > lit -> Color.DarkGray.copy(alpha = 0.35f)
-                i >= 11 -> danger
-                i >= 8 -> accent
-                else -> Color(0xFF22C55E)
-            }
-            Box(
-                modifier = Modifier
-                    .width(8.dp)
-                    .weight(1f)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(color)
-            )
-        }
-    }
-}
-
-@Composable
 private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
@@ -1454,6 +1582,8 @@ private fun MiniBtn(text: String, palette: StagePalette, enabled: Boolean, onCli
 private fun ThemeExpandButton(
     current: StageThemeId,
     palette: StagePalette,
+    visorStyle: VisorStyle = VisorStyle.OLED_PRO,
+    onSelectVisor: (VisorStyle) -> Unit = {},
     onSelect: (StageThemeId) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1502,6 +1632,28 @@ private fun ThemeExpandButton(
                     onClick = {
                         expanded = false
                         onSelect(themeId)
+                    }
+                )
+            }
+            HorizontalDivider(color = palette.border.copy(alpha = 0.35f))
+            DropdownMenuItem(
+                enabled = false,
+                text = { Text("MODELO DO VISOR", color = palette.accentSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                onClick = {}
+            )
+            VisorStyle.entries.forEach { style ->
+                val selected = style == visorStyle
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (selected) "✓ ${style.label}" else style.label,
+                            color = if (selected) palette.accentSecondary else palette.textPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectVisor(style)
                     }
                 )
             }
