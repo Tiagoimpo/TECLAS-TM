@@ -1419,7 +1419,7 @@ private fun ChannelOledVisor(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
+                .height(44.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(palette.surface.copy(alpha = 0.75f))
                 .pointerInput(layer.index, vol) {
