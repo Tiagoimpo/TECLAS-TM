@@ -83,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1350,7 +1351,7 @@ private fun StageScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (showKnobsRack) 0.46f else 0.52f),
+                .weight(if (showKnobsRack) 0.54f else 0.60f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             layers.take(4).forEachIndexed { idx, layer ->
@@ -1391,7 +1392,7 @@ private fun StageScreen(
             onNoteOff = { note -> onTestNote(note, false) },
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (showKnobsRack) 0.44f else 0.52f),
+                .weight(if (showKnobsRack) 0.36f else 0.44f),
             startMidiNote = keyboardPreset.startNote,
             whiteKeyCount = keyboardPreset.whiteKeys,
             splitEnabled = splitMode
@@ -1603,7 +1604,7 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
-            modifier = Modifier.fillMaxWidth().height(78.dp)
+            modifier = Modifier.fillMaxWidth().height(54.dp)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
@@ -1680,6 +1681,8 @@ private fun ChannelOledVisor(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(4.dp))
@@ -1695,7 +1698,7 @@ private fun ChannelOledVisor(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(26.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(palette.surface.copy(alpha = 0.75f))
                 .pointerInput(layer.index, vol) {
