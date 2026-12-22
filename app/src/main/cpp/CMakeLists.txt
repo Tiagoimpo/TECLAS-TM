@@ -36,7 +36,16 @@ target_compile_options(
 set(FLUIDSYNTH_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libfluidsynth.so")
 set(FLUIDSYNTH_INC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth/include")
 
-if(EXISTS "${FLUIDSYNTH_LIB}" AND EXISTS "${FLUIDSYNTH_INC}/fluidsynth.h")
+set(FLUIDLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidlite")
+if(EXISTS "${FLUIDLITE_DIR}/CMakeLists.txt" AND EXISTS "${FLUIDLITE_DIR}/include/fluidlite.h")
+    message(STATUS "TECLAS-TM: FluidLite encontrado - compilando alvo estatico sem GLib2")
+    set(FLUIDLITE_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SF3 OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${FLUIDLITE_DIR}" fluidlite_build)
+    target_include_directories(teclastm PRIVATE "${FLUIDLITE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/fluidlite_build/fluidlite")
+    target_compile_definitions(teclastm PRIVATE USE_FLUIDLITE=1)
+    target_link_libraries(teclastm PRIVATE fluidlite oboe::oboe ${log-lib} android)
+elseif(
     message(STATUS "TECLAS-TM: FluidSynth encontrado para ${ANDROID_ABI} — ativando backend USE_FLUIDSYNTH")
     add_library(fluidsynth SHARED IMPORTED)
     set_target_properties(fluidsynth PROPERTIES IMPORTED_LOCATION "${FLUIDSYNTH_LIB}")
