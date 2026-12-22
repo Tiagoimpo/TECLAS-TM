@@ -26,6 +26,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,6 +149,8 @@ class MainActivity : ComponentActivity() {
     private var midiLearnMasterActive: Boolean = false
     private var masterVolModeCurrent: String = "TOUCH"
     private var onMasterVolumeFromMidi: ((Float) -> Unit)? = null
+    private val layerMidiCc = IntArray(4) { i -> 7 + i }
+    private var midiLearnLayerIndex: Int? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
     private var engineReady = false
@@ -195,11 +198,42 @@ class MainActivity : ComponentActivity() {
                 0xB0 -> {
                     when (d1) {
                         64 -> nativeSetSustain(d2 >= 64)
-                        7 -> {
-                            val layer = selectedLayerState.intValue
-                            val vol = d2 / 127f
-                            nativeSetLayerVolume(layer, vol)
-                            mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                        else -> {
+                            val vol = (d2 / 127f).coerceIn(0f, 1f)
+                            val learnIdx = midiLearnLayerIndex
+                            if (learnIdx != null && learnIdx in 0..3) {
+                                layerMidiCc[learnIdx] = d1
+                                midiLearnLayerIndex = null
+                                prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
+                                val master = prefs.getFloat("master_vol", 0.9f)
+                                nativeSetLayerVolume(learnIdx, vol * master)
+                                mainHandler.post { updateLayer(learnIdx) { it.copy(volume = vol) } }
+                            } else {
+                                var matched = false
+                                for (i in 0..3) {
+                                    if (d1 == layerMidiCc[i]) {
+                                        matched = true
+                                        val master = prefs.getFloat("master_vol", 0.9f)
+                                        nativeSetLayerVolume(i, vol * master)
+                                        mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
+                                    }
+                                }
+                                if (!matched && d1 == 7) {
+                                    val layer = selectedLayerState.intValue
+                                    val master = prefs.getFloat("master_vol", 0.9f)
+                                    nativeSetLayerVolume(layer, vol * master)
+                                    mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                                } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
+                                    if (midiLearnMasterActive) {
+                                        masterMidiCcLearned = d1
+                                        midiLearnMasterActive = false
+                                        prefs.edit().putInt("master_midi_cc", d1).apply()
+                                    }
+                                    if (masterVolModeCurrent == "MIDI") {
+                                        mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
+                                    }
+                                }
+                            }
                         }
                         120, 123 -> {
                             nativeSetSustain(false)
@@ -262,6 +296,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
+        for (i in 0..3) layerMidiCc[i] = prefs.getInt("l${i}_cc", 7 + i)
         masterVolModeCurrent = prefs.getString("master_vol_mode", "TOUCH") ?: "TOUCH"
 
         audioMidiConfigState.value = AudioMidiConfig(
@@ -580,7 +615,10 @@ class MainActivity : ComponentActivity() {
                                 applyPresetToLayer(idx, next)
                             }
                         },
-                        onPanic = { nativeAllNotesOff() },
+                        onLearnLayerCc = { idx ->
+                        midiLearnLayerIndex = if (midiLearnLayerIndex == idx) null else idx
+                    },
+                    onPanic = { nativeAllNotesOff() },
                         onTestNote = { note, down ->
                             val cfg = audioMidiConfigState.value
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
@@ -977,6 +1015,7 @@ private fun StageScreen(
     onUpdateKnob: (Int, String, Float) -> Unit,
     onPickSf2: (Int) -> Unit,
     onStepPreset: (Int, Int) -> Unit,
+    onLearnLayerCc: (Int) -> Unit = {},
     onPanic: () -> Unit,
     onTestNote: (Int, Boolean) -> Unit
 ) {
@@ -1022,7 +1061,8 @@ private fun StageScreen(
                     onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { vol -> onVolumeChange(idx, vol) },
                     onPickSf2 = { onPickSf2(idx) },
-                    onStepPreset = { delta -> onStepPreset(idx, delta) }
+                    onStepPreset = { delta -> onStepPreset(idx, delta) },
+                    onLearnCc = { onLearnLayerCc(idx) }
                 )
             }
             MasterFaderColumn(
@@ -1213,7 +1253,8 @@ private fun MixerChannelColumn(
     onToggle: () -> Unit,
     onVolume: (Float) -> Unit,
     onPickSf2: () -> Unit,
-    onStepPreset: (Int) -> Unit
+    onStepPreset: (Int) -> Unit,
+    onLearnCc: () -> Unit = {}
 ) {
     val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
     Column(
@@ -1249,7 +1290,7 @@ private fun MixerChannelColumn(
             )
         }
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth().height(92.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1259,15 +1300,16 @@ private fun MixerChannelColumn(
                 glow = palette.glow,
                 trackColor = palette.bg,
                 onValueChange = onVolume,
-                height = 110.dp
+                height = 92.dp
             )
             LedMeter(
                 level = if (layer.enabled) layer.volume else 0f,
                 accent = palette.accentSecondary,
                 danger = palette.danger,
-                height = 110.dp
+                height = 92.dp
             )
         }
+        MiniBtn("CC", palette, true, onLearnCc)
         Text(
             text = if (layer.presetCount > 0) "${layer.presetIndex + 1}/${layer.presetCount}" else "--",
             color = palette.textMuted,
