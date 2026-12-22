@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,11 @@ fun TeclasPianoSection(
         result
     }
     val noteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+    fun rebuildActiveNotes(pointerNotes: Map<PointerId, Int>) {
+        activeNotes.clear()
+        pointerNotes.values.distinct().forEach { activeNotes.add(it) }
+    }
 
     Column(
         modifier = modifier
@@ -118,65 +124,67 @@ fun TeclasPianoSection(
                     .fillMaxSize()
                     .pointerInput(startMidiNote, whiteKeyCount) {
                         awaitPointerEventScope {
-                            var currentNote: Int? = null
+                            val pointerNotes = mutableMapOf<PointerId, Int>()
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val primaryChange = event.changes.firstOrNull() ?: continue
-                                val pos = primaryChange.position
                                 val wKey = size.width / whiteKeyCount.toFloat()
                                 val blackHeight = size.height * 0.56f
                                 val blackWidth = wKey * 0.62f
 
-                                var hitNote: Int? = null
-                                if (pos.y <= blackHeight) {
-                                    for (i in 0 until whiteKeyCount - 1) {
-                                        val n = whiteNotes[i]
-                                        val mod = n % 12
-                                        if (mod != 4 && mod != 11) {
-                                            val center = (i + 1) * wKey
-                                            val left = center - blackWidth / 2f
-                                            if (pos.x in left..(left + blackWidth)) {
-                                                hitNote = n + 1
-                                                break
+                                fun hitTest(pos: Offset): Int {
+                                    if (pos.y <= blackHeight) {
+                                        for (i in 0 until whiteKeyCount - 1) {
+                                            val n = whiteNotes[i]
+                                            val mod = n % 12
+                                            if (mod != 4 && mod != 11) {
+                                                val center = (i + 1) * wKey
+                                                val left = center - blackWidth / 2f
+                                                if (pos.x in left..(left + blackWidth)) {
+                                                    return n + 1
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                if (hitNote == null) {
                                     val wIdx = (pos.x / wKey).toInt().coerceIn(0, whiteKeyCount - 1)
-                                    hitNote = whiteNotes[wIdx]
+                                    return whiteNotes[wIdx]
                                 }
 
-                                val isCancelled = primaryChange.isConsumed && !primaryChange.pressed
-                                when (event.type) {
-                                    PointerEventType.Press, PointerEventType.Move -> {
-                                        if (event.type == PointerEventType.Press || primaryChange.pressed) {
-                                            primaryChange.consume()
-                                            if (currentNote != hitNote) {
-                                                currentNote?.let { prev ->
-                                                    activeNotes.remove(prev)
-                                                    onNoteOff(prev)
+                                var changed = false
+                                for (change in event.changes) {
+                                    val id = change.id
+                                    val isReleased = !change.pressed ||
+                                        event.type == PointerEventType.Release ||
+                                        event.type == PointerEventType.Exit
+
+                                    if (isReleased) {
+                                        val prevNote = pointerNotes.remove(id)
+                                        if (prevNote != null) {
+                                            changed = true
+                                            if (prevNote !in pointerNotes.values) {
+                                                onNoteOff(prevNote)
+                                            }
+                                        }
+                                        change.consume()
+                                    } else {
+                                        val hitNote = hitTest(change.position)
+                                        val prevNote = pointerNotes[id]
+                                        if (prevNote != hitNote) {
+                                            changed = true
+                                            if (prevNote != null) {
+                                                pointerNotes.remove(id)
+                                                if (prevNote !in pointerNotes.values) {
+                                                    onNoteOff(prevNote)
                                                 }
-                                                currentNote = hitNote
-                                                activeNotes.add(hitNote)
-                                                onNoteOn(hitNote, 100)
                                             }
-                                        } else if (isCancelled) {
-                                            currentNote?.let { prev ->
-                                                activeNotes.remove(prev)
-                                                onNoteOff(prev)
-                                            }
-                                            currentNote = null
+                                            pointerNotes[id] = hitNote
+                                            onNoteOn(hitNote, 100)
                                         }
+                                        change.consume()
                                     }
-                                    PointerEventType.Release, PointerEventType.Exit -> {
-                                        currentNote?.let { prev ->
-                                            activeNotes.remove(prev)
-                                            onNoteOff(prev)
-                                        }
-                                        currentNote = null
-                                    }
-                                    else -> Unit
+                                }
+
+                                if (changed) {
+                                    rebuildActiveNotes(pointerNotes)
                                 }
                             }
                         }
