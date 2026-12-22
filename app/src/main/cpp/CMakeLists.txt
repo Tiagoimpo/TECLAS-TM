@@ -3,6 +3,7 @@ project("teclastm")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(oboe REQUIRED CONFIG)
 
@@ -24,8 +25,17 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
+target_compile_options(
+    teclastm
+    PRIVATE
+    -O3
+    -Wall
+    -Wextra
+)
+
 target_link_libraries(
     teclastm
+    PRIVATE
     oboe::oboe
     ${log-lib}
     android
