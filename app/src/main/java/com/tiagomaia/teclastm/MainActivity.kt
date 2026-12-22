@@ -1006,8 +1006,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetPolyphonyLimit(limit: Int)
     external fun nativeSetAudioProfile(interp: Int, velCurve: Int)
     external fun nativeSetLayerMix(layer: Int, vol: Float, rev: Float, cho: Float, dly: Float)
-    external fun nativeSetReverbParams(roomSize: Float, damping: Float, wet: Float)
     external fun nativeSetCrossfadeSamples(samples: Int)
+    external fun nativeSetReverbParams(roomSize: Float, damping: Float, wet: Float)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
@@ -1915,58 +1915,39 @@ private fun Sf2LibraryDialog(
                 }
             }
         }
-    }) {
-        val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
-        val curSr = prefs.getInt("sample_rate", 48000)
-        val curPoly = prefs.getInt("polyphony", 64)
-        val curInterp = prefs.getInt("interp_quality", 1)
-        val curDev = prefs.getInt("output_device_id", 0)
-        val curProf = prefs.getString("profile", "CHURCH") ?: "CHURCH"
-        val profiles = arrayOf("CHURCH", "PIANO", "SYNTH", "SOFT", "HARD")
-        val idx = profiles.indexOfFirst { it.equals(curProf, true) }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(context)
-            .setTitle("Configuracoes de Audio")
-            .setSingleChoiceItems(profiles, idx) { dlg, which ->
-                val chosen = profiles[which]
-                val sr = if (chosen == "SYNTH") 44100 else curSr
-                val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
-                applyAudioSettingsConfig(sr, 128, curInterp, poly, true, curDev, chosen)
-                runCatching { nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f); nativeSetCrossfadeSamples(256) }
-                onApplied()
-                dlg.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
     }
 
-
-) {
+    private fun applyAudioSettingsConfig(
+        sampleRate: Int,
+        bufferFrames: Int,
+        interpQuality: Int,
+        polyphony: Int,
+        lowLatency: Boolean,
+        outputDeviceId: Int,
+        profile: String
+    ) {
+        val velCurve = when (profile.uppercase()) {
+            "SOFT", "CHURCH", "PIANO" -> 1
+            "HARD", "SYNTH" -> 2
+            else -> 0
+        }
         val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
-        val curSr = prefs.getInt("sample_rate", 48000)
-        val curPoly = prefs.getInt("polyphony", 64)
-        val curInterp = prefs.getInt("interp_quality", 1)
-        val curDev = prefs.getInt("output_device_id", 0)
-        val curProf = prefs.getString("profile", "CHURCH") ?: "CHURCH"
-        val profiles = arrayOf("CHURCH", "PIANO", "SYNTH", "SOFT", "HARD")
-        val idx = profiles.indexOfFirst { it.equals(curProf, true) }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(context)
-            .setTitle("Configuracoes de Audio")
-            .setSingleChoiceItems(profiles, idx) { dlg, which ->
-                val chosen = profiles[which]
-                val sr = if (chosen == "SYNTH") 44100 else curSr
-                val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
-                applyAudioSettingsConfig(sr, 128, curInterp, poly, true, curDev, chosen)
-                runCatching {
-                    nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f)
-                    nativeSetCrossfadeSamples(256)
-                }
-                onApplied()
-                dlg.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
+        prefs.edit()
+            .putInt("sample_rate", sampleRate)
+            .putInt("buffer_frames", bufferFrames)
+            .putInt("interp_quality", interpQuality)
+            .putInt("polyphony", polyphony)
+            .putBoolean("low_latency", lowLatency)
+            .putInt("output_device_id", outputDeviceId)
+            .putString("profile", profile)
+            .apply()
+        runCatching {
+            nativeSetSampleRate(sampleRate)
+            nativeSetPolyphonyLimit(polyphony)
+            nativeSetAudioProfile(interpQuality, velCurve)
+            if (outputDeviceId != 0) nativeSetOutputDevice(outputDeviceId)
+        }
     }
-
 
     private fun showAudioSettingsDialog(context: android.content.Context, onApplied: () -> Unit = {}) {
         val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
