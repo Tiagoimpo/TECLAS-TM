@@ -1431,11 +1431,11 @@ private fun KnobsConsoleBar(
             fontWeight = FontWeight.ExtraBold,
             style = MaterialTheme.typography.labelMedium
         )
-        RotaryKnob("PAN", layer.pan, palette.accentSecondary, palette) { onKnobChange("pan", it) }
-        RotaryKnob("CUT", layer.cutoff, palette.accent, palette) { onKnobChange("cutoff", it) }
-        RotaryKnob("RES", layer.resonance, palette.border, palette) { onKnobChange("res", it) }
-        RotaryKnob("REV", layer.reverb, palette.accent, palette) { onKnobChange("reverb", it) }
-        RotaryKnob("CHO", layer.chorus, palette.accentSecondary, palette) { onKnobChange("chorus", it) }
+        TeclasKnobControl("PAN", layer.pan, 0.5f, { onKnobChange("pan", it) })
+        TeclasKnobControl("CUT", layer.cutoff, 0f, { onKnobChange("cutoff", it) })
+        TeclasKnobControl("RES", layer.resonance, 0f, { onKnobChange("res", it) })
+        TeclasKnobControl("REV", layer.reverb, 0f, { onKnobChange("reverb", it) })
+        TeclasKnobControl("CHO", layer.chorus, 0f, { onKnobChange("chorus", it) })
     }
 }
 
