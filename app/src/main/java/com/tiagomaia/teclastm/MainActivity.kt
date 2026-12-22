@@ -626,16 +626,23 @@ class MainActivity : ComponentActivity() {
         val outputDevices = remember(audioMgr) {
             val list = mutableListOf(Pair(0, "Padrão do sistema"))
             val devs = audioMgr?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            val seenLabels = mutableSetOf("Padrão do sistema")
             devs.forEach { d ->
-                val label = buildString {
-                    append(d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Placa #${d.id}")
-                    when (d.type) {
-                        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> append(" (USB)")
-                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> append(" (BT)")
-                        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> append(" (P2)")
-                    }
+                val baseName = d.productName?.toString()?.takeIf { it.isNotBlank() }
+                val label = when (d.type) {
+                    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET ->
+                        "${baseName ?: "Interface USB"} (USB)"
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET ->
+                        "${baseName ?: "Áudio BT"} (BT)"
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET ->
+                        "${baseName ?: "Fone P2"} (P2)"
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Alto-falante"
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Cápsula interna"
+                    else -> baseName ?: "Placa #${d.id}"
                 }
-                if (list.none { it.first == d.id }) list.add(Pair(d.id, label))
+                if (list.none { it.first == d.id } && seenLabels.add(label)) {
+                    list.add(Pair(d.id, label))
+                }
             }
             list
         }
