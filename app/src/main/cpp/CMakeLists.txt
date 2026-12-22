@@ -11,6 +11,8 @@ add_library(
     teclastm
     SHARED
     engine.cpp
+    third_party/engine_v2/fluidlite_jni.cpp
+    third_party/engine_v2/fluidlite_bridge.cpp
 )
 
 find_library(
