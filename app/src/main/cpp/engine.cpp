@@ -356,7 +356,7 @@ public:
     }
 
     void setCompGain(float gain) {
-        compGain_.store(std::clamp(gain, 0.25f, 2.5f), std::memory_order_relaxed);
+        compGain_.store(std::clamp(gain, 0.25f, 1.35f), std::memory_order_relaxed);
     }
 
     void setPitchBend(float norm) {
@@ -535,7 +535,14 @@ public:
             out[iL] = std::clamp(out[iL] * limiterGain_, -0.99f, 0.99f);
             out[iR] = std::clamp(out[iR] * limiterGain_, -0.99f, 0.99f);
         }
-        return oboe::DataCallbackResult::Continue;
+            // Etapa 3: soft limiter / headroom final antes do Oboe
+    const float ceilGain = 0.92f;
+    const float drive = 1.15f;
+    for (int i = 0; i < totalSamples; ++i) {
+        const float s = out[i] * drive;
+        out[i] = std::tanh(s) * ceilGain;
+    }
+    return oboe::DataCallbackResult::Continue;
     }
 
 private:
