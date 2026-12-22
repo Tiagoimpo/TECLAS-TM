@@ -2,7 +2,7 @@ name: Build TECLAS-TM APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/engine-v2-clean ]
   workflow_dispatch:
 
 permissions:
@@ -67,7 +67,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug -PBUILD_NUMBER=${{ github.run_number }} --stacktrace
 
       - name: Prepare APK with expected release name
         run: |
@@ -75,12 +75,13 @@ jobs:
           APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           test -n "$APK_SRC"
           mkdir -p dist
-          cp "$APK_SRC" "dist/TECLAS-TM-debug.apk"
+          cp "$APK_SRC" "dist/TECLAS-TM-build-${{ github.run_number }}.apk"
+          echo "APK_ASSET=dist/TECLAS-TM-build-${{ github.run_number }}.apk" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: teclas-tm-debug-apk
-          path: dist/TECLAS-TM-debug.apk
+          name: teclas-tm-debug-apk-${{ github.run_number }}
+          path: dist/TECLAS-TM-build-${{ github.run_number }}.apk
 
       - name: Publish APK to v1.2.0 Release
         env:
@@ -88,9 +89,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v1.2.0"
-          ASSET="dist/TECLAS-TM-debug.apk"
+          ASSET="${APK_ASSET}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Build TECLAS-TM: StageScreen, mixer L1-L4, FluidSynth/TSF e Oboe"
+            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Build TECLAS-TM #${{ github.run_number }}: StageScreen, mixer L1-L4, FluidSynth/TSF e Oboe"
           else
             gh release upload "$TAG" "$ASSET" --clobber
           fi
