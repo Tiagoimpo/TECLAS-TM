@@ -1,5 +1,4 @@
-#include "third_party/engine_v2/fluidlite_bridge.h"
-#include "../fluidlite/include/fluidlite.h"
+#include "fluidlite/include/fluidlite.h"
 
 namespace teclastm::v2 {
 
