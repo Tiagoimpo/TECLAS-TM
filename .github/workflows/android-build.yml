@@ -31,11 +31,18 @@ jobs:
             chmod +x gradlew
           fi
 
-      - name: Download TinySoundFont header
+      - name: Check FluidSynth or fallback to TinySoundFont
         run: |
           set -euo pipefail
-          mkdir -p app/src/main/cpp/third_party
-          curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
+          FLUID_LIB="app/src/main/jniLibs/arm64-v8a/libfluidsynth.so"
+          FLUID_INC="app/src/main/cpp/third_party/fluidsynth/include/fluidsynth.h"
+          if [ -f "$FLUID_LIB" ] && [ -f "$FLUID_INC" ]; then
+            echo "INFO: FluidSynth arm64-v8a encontrado; CMake ativara USE_FLUIDSYNTH=1"
+          else
+            echo "INFO: FluidSynth nao encontrado; baixando TinySoundFont (tsf.h) como fallback"
+            mkdir -p app/src/main/cpp/third_party
+            curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
+          fi
 
       - name: Decode keystore if configured
         env:
@@ -83,7 +90,7 @@ jobs:
           TAG="v1.2.0"
           ASSET="dist/TECLAS-TM-debug.apk"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Build XM-5: StageScreen, mixer L1-L4, SF2 e Oboe"
+            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Build TECLAS-TM: StageScreen, mixer L1-L4, FluidSynth/TSF e Oboe"
           else
             gh release upload "$TAG" "$ASSET" --clobber
           fi
