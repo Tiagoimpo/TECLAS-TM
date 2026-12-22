@@ -45,6 +45,11 @@ if(EXISTS "${FLUIDLITE_DIR}/CMakeLists.txt" AND EXISTS "${FLUIDLITE_DIR}/include
     set(FLUIDLITE_BUILD_SHARED OFF CACHE BOOL "" FORCE)
     set(ENABLE_SF3 OFF CACHE BOOL "" FORCE)
     add_subdirectory("${FLUIDLITE_DIR}" fluidlite_build)
+set(_FL_VER_DIR "${CMAKE_CURRENT_BINARY_DIR}/fluidlite_build/fluidlite")
+if(NOT EXISTS "${_FL_VER_DIR}/version.h")
+  file(MAKE_DIRECTORY "${_FL_VER_DIR}")
+  file(WRITE "${_FL_VER_DIR}/version.h" "#pragma once\n#define FLUIDLITE_VERSION_MAJOR 1\n#define FLUIDLITE_VERSION_MINOR 2\n#define FLUIDLITE_VERSION_PATCH 0\n#define FLUIDLITE_VERSION \"1.2.0\"\n")
+endif()
     target_include_directories(teclastm PRIVATE "${FLUIDLITE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/fluidlite_build/fluidlite")
     target_compile_definitions(teclastm PRIVATE USE_FLUIDLITE=1)
     target_sources(teclastm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/engine_v2/fluidlite_bridge.cpp"
