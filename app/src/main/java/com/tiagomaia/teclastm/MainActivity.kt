@@ -1002,6 +1002,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetSampleRate(sampleRate: Int)
     external fun nativePushMidi(status: Int, data1: Int, data2: Int)
     external fun nativeSetMidiChannel(ch: Int)
+    external fun nativeSetPolyphonyLimit(limit: Int)
+    external fun nativeSetAudioProfile(interp: Int, velCurve: Int)
+    external fun nativeSetLayerMix(layer: Int, vol: Float, rev: Float, cho: Float, dly: Float)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
@@ -1016,6 +1019,47 @@ class MainActivity : ComponentActivity() {
             System.loadLibrary("teclastm")
         }
     }
+    private fun seedCategoryPresets() {
+        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
+        if (prefs.getBoolean("seeded_v1", false)) return
+        val defaults = listOf(
+            listOf("Piano", "0.0", "0.5", "1.5", "0.28", "0.10", "0.08", "1.05", "48000"),
+            listOf("Strings", "1.0", "0.0", "2.0", "0.55", "0.35", "0.20", "1.00", "48000"),
+            listOf("Pads", "1.5", "-0.5", "1.0", "0.70", "0.45", "0.35", "0.95", "48000"),
+            listOf("Orgao", "2.5", "1.5", "2.0", "0.32", "0.40", "0.12", "1.15", "48000"),
+            listOf("Synth", "0.5", "1.0", "2.5", "0.40", "0.30", "0.30", "1.05", "48000")
+        )
+        val ed = prefs.edit()
+        for (row in defaults) {
+            val n = row[0]
+            ed.putFloat("${n}_low", row[1].toFloat()).putFloat("${n}_mid", row[2].toFloat()).putFloat("${n}_high", row[3].toFloat())
+            ed.putFloat("${n}_rev", row[4].toFloat()).putFloat("${n}_cho", row[5].toFloat()).putFloat("${n}_dly", row[6].toFloat())
+            ed.putFloat("${n}_comp", row[7].toFloat()).putInt("${n}_sr", row[8].toInt())
+        }
+        ed.putString("active_preset", "Piano").putBoolean("seeded_v1", true).apply()
+    }
+    private fun restoreAudioSettings(polyLimit: Int = 64, interp: Int = 1, velCurve: Int = 1) {
+        seedCategoryPresets()
+        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
+        val name = prefs.getString("active_preset", "Piano") ?: "Piano"
+        val low = prefs.getFloat("${name}_low", 0f)
+        val mid = prefs.getFloat("${name}_mid", 0f)
+        val high = prefs.getFloat("${name}_high", 0f)
+        val rev = prefs.getFloat("${name}_rev", 0.3f)
+        val cho = prefs.getFloat("${name}_cho", 0.2f)
+        val dly = prefs.getFloat("${name}_dly", 0.15f)
+        val comp = prefs.getFloat("${name}_comp", 1f)
+        val sr = prefs.getInt("${name}_sr", 48000)
+        runCatching {
+            nativeSetEq(low, mid, high)
+            nativeSetFxMix(rev, cho, dly)
+            nativeSetCompGain(comp)
+            nativeSetSampleRate(sr)
+            nativeSetPolyphonyLimit(polyLimit)
+            nativeSetAudioProfile(interp, velCurve)
+        }
+    }
+
     private fun saveAudioPreset(name: String, lowDb: Float, midDb: Float, highDb: Float, rev: Float, cho: Float, dly: Float, comp: Float, sr: Int) {
         val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
         prefs.edit()
