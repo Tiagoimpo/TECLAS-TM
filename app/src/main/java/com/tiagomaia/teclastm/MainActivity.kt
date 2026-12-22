@@ -1006,6 +1006,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetPolyphonyLimit(limit: Int)
     external fun nativeSetAudioProfile(interp: Int, velCurve: Int)
     external fun nativeSetLayerMix(layer: Int, vol: Float, rev: Float, cho: Float, dly: Float)
+    external fun nativeSetReverbParams(roomSize: Float, damping: Float, wet: Float)
+    external fun nativeSetCrossfadeSamples(samples: Int)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
