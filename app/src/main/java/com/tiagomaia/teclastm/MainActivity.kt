@@ -996,6 +996,11 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
     external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
     external fun nativeSetLayerVolume(layer: Int, volume: Float)
+    external fun nativeSetEq(lowDb: Float, midDb: Float, highDb: Float)
+    external fun nativeSetFxMix(reverb: Float, chorus: Float, delay: Float)
+    external fun nativeSetCompGain(gain: Float)
+    external fun nativeSetSampleRate(sampleRate: Int)
+    external fun nativePushMidi(status: Int, data1: Int, data2: Int)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
@@ -1851,5 +1856,16 @@ private fun Sf2LibraryDialog(
                 }
             }
         }
+    }
+
+    private fun saveAudioPreset(name: String, lowDb: Float, midDb: Float, highDb: Float, rev: Float, cho: Float, dly: Float, comp: Float, sr: Int) {
+        val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
+        prefs.edit()
+            .putString("active_preset", name)
+            .putFloat("${name}_low", lowDb).putFloat("${name}_mid", midDb).putFloat("${name}_high", highDb)
+            .putFloat("${name}_rev", rev).putFloat("${name}_cho", cho).putFloat("${name}_dly", dly)
+            .putFloat("${name}_comp", comp).putInt("${name}_sr", sr)
+            .apply()
+        runCatching { nativeSetEq(lowDb, midDb, highDb); nativeSetFxMix(rev, cho, dly); nativeSetCompGain(comp); nativeSetSampleRate(sr) }
     }
 }
