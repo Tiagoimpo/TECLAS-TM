@@ -369,6 +369,7 @@ private:
     std::atomic<uint32_t> midiTail_{0};
     float exprGain_ = 1.0f;
     float modDepth_ = 0.0f;
+    float pitchBend_ = 0.0f;
 
 
 public:
@@ -411,6 +412,7 @@ public:
         reverbMix_ = reverb; chorusMix_ = chorus; delayMix_ = delay;
     }
     void setCompGain(float gain) { compGain_ = gain; }
+    void setPitchBend(float norm) { pitchBend_ = std::clamp(norm, -1.0f, 1.0f); }
     void setSampleRate(int32_t sr) {
         if (sr == 44100 || sr == 48000) sampleRate_ = sr;
     }
