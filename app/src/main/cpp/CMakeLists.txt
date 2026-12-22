@@ -33,10 +33,30 @@ target_compile_options(
     -Wextra
 )
 
-target_link_libraries(
-    teclastm
-    PRIVATE
-    oboe::oboe
-    ${log-lib}
-    android
-)
+set(FLUIDSYNTH_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libfluidsynth.so")
+set(FLUIDSYNTH_INC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth/include")
+
+if(EXISTS "${FLUIDSYNTH_LIB}" AND EXISTS "${FLUIDSYNTH_INC}/fluidsynth.h")
+    message(STATUS "TECLAS-TM: FluidSynth encontrado para ${ANDROID_ABI} — ativando backend USE_FLUIDSYNTH")
+    add_library(fluidsynth SHARED IMPORTED)
+    set_target_properties(fluidsynth PROPERTIES IMPORTED_LOCATION "${FLUIDSYNTH_LIB}")
+    target_include_directories(teclastm PRIVATE "${FLUIDSYNTH_INC}")
+    target_compile_definitions(teclastm PRIVATE USE_FLUIDSYNTH=1)
+    target_link_libraries(
+        teclastm
+        PRIVATE
+        fluidsynth
+        oboe::oboe
+        ${log-lib}
+        android
+    )
+else()
+    message(STATUS "TECLAS-TM: FluidSynth nao encontrado — mantendo fallback TinySoundFont (tsf.h)")
+    target_link_libraries(
+        teclastm
+        PRIVATE
+        oboe::oboe
+        ${log-lib}
+        android
+    )
+endif()
