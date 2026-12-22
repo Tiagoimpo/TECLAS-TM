@@ -174,6 +174,7 @@ public:
 
         fluid_settings_t* oldSettings = nullptr;
         fluid_synth_t* oldSynth = nullptr;
+        size_t presetCount = presets.size();
         {
             std::lock_guard<std::mutex> l(layers_[layer].mtx);
             oldSettings = layers_[layer].settings;
@@ -187,7 +188,7 @@ public:
         if (oldSynth) delete_fluid_synth(oldSynth);
         if (oldSettings) delete_fluid_settings(oldSettings);
         LOGI("FluidSynth SF2 carregado camada %d preset %d (total %d)",
-             layer, safePreset, static_cast<int>(layers_[layer].presets.size()));
+             layer, safePreset, static_cast<int>(presetCount));
         return true;
 #else
         tsf* loaded = tsf_load_filename(path);
