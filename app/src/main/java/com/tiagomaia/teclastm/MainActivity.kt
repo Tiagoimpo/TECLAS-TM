@@ -1915,7 +1915,7 @@ private fun Sf2LibraryDialog(
                 }
             }
         }
-    }
+
 
     private fun applyAudioSettingsConfig(
         context: Context,
