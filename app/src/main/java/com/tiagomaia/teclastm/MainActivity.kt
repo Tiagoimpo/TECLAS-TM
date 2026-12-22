@@ -1022,6 +1022,7 @@ class MainActivity : ComponentActivity() {
             System.loadLibrary("teclastm")
         }
     }
+
     private fun seedCategoryPresets() {
         val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
         if (prefs.getBoolean("seeded_v1", false)) return
@@ -1041,6 +1042,7 @@ class MainActivity : ComponentActivity() {
         }
         ed.putString("active_preset", "Piano").putBoolean("seeded_v1", true).apply()
     }
+
     private fun restoreAudioSettings(polyLimit: Int = 64, interp: Int = 1, velCurve: Int = 1) {
         seedCategoryPresets()
         val prefs = getSharedPreferences("tm_audio_presets", MODE_PRIVATE)
@@ -1074,6 +1076,155 @@ class MainActivity : ComponentActivity() {
         runCatching { nativeSetEq(lowDb, midDb, highDb); nativeSetFxMix(rev, cho, dly); nativeSetCompGain(comp); nativeSetSampleRate(sr) }
     }
 
+    @Composable
+    private fun Sf2LibraryDialog(
+        layerIndex: Int,
+        layer: LayerUiState,
+        palette: StagePalette,
+        onDismiss: () -> Unit,
+        onPickNewSf2: () -> Unit,
+        onOpenLibrarySheet: () -> Unit,
+        onPreviewPreset: (Int) -> Unit,
+        onApplyPreset: (Int) -> Unit
+    ) {
+        val presetCount = layer.presetCount.coerceAtLeast(0)
+        var selectedIdx by remember(layerIndex, layer.presetIndex) {
+            mutableStateOf(layer.presetIndex.coerceAtLeast(0))
+        }
+
+        Dialog(onDismissRequest = onDismiss) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
+                    Text(
+                        text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
+                        color = palette.textMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOpenLibrarySheet) { Text("Livraria") }
+                        OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
+                        OutlinedButton(
+                            enabled = presetCount > 0,
+                            onClick = { onPreviewPreset(selectedIdx) }
+                        ) { Text("Prévia") }
+                    }
+                    if (presetCount == 0) {
+                        Text(
+                            text = if (layer.presetName.isNotBlank()) "Atual: ${layer.presetName}" else "Importe um arquivo .sf2 para listar os timbres.",
+                            color = palette.textMuted
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
+                            items(count = presetCount) { idx ->
+                                val active = idx == selectedIdx
+                                val label = if (idx == layer.presetIndex && layer.presetName.isNotBlank()) {
+                                    "${idx + 1}. ${layer.presetName}"
+                                } else {
+                                    "Preset ${idx + 1}"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedIdx = idx
+                                            onPreviewPreset(idx)
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) palette.accent else palette.textPrimary
+                                    )
+                                    if (active) Text("ATIVO", color = palette.accent)
+                                }
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismiss) { Text("Cancelar") }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = presetCount > 0,
+                            onClick = {
+                                onApplyPreset(selectedIdx)
+                                onDismiss()
+                            }
+                        ) { Text("Selecionar no Fader") }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyAudioSettingsConfig(
+        context: Context,
+        sampleRate: Int,
+        bufferFrames: Int,
+        interpQuality: Int,
+        polyphony: Int,
+        lowLatency: Boolean,
+        outputDeviceId: Int,
+        profile: String
+    ) {
+        val velCurve = when (profile.uppercase()) {
+            "SOFT", "CHURCH", "PIANO" -> 1
+            "HARD", "SYNTH" -> 2
+            else -> 0
+        }
+        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt("sample_rate", sampleRate)
+            .putInt("buffer_frames", bufferFrames)
+            .putInt("interp_quality", interpQuality)
+            .putInt("polyphony", polyphony)
+            .putBoolean("low_latency", lowLatency)
+            .putInt("output_device_id", outputDeviceId)
+            .putString("profile", profile)
+            .apply()
+        runCatching {
+            nativeSetSampleRate(sampleRate)
+            nativeSetPolyphonyLimit(polyphony)
+            nativeSetAudioProfile(interpQuality, velCurve)
+            if (outputDeviceId != 0) nativeSetOutputDevice(outputDeviceId)
+        }
+    }
+
+    private fun showAudioSettingsDialog(context: Context, onApplied: () -> Unit = {}) {
+        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
+        val curSr = prefs.getInt("sample_rate", 48000)
+        val curPoly = prefs.getInt("polyphony", 64)
+        val curInterp = prefs.getInt("interp_quality", 1)
+        val curDev = prefs.getInt("output_device_id", 0)
+        val curProf = prefs.getString("profile", "CHURCH") ?: "CHURCH"
+        val profiles = arrayOf("CHURCH", "PIANO", "SYNTH", "SOFT", "HARD")
+        val idx = profiles.indexOfFirst { it.equals(curProf, true) }.coerceAtLeast(0)
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Configuracoes de Audio")
+            .setSingleChoiceItems(profiles, idx) { dlg, which ->
+                val chosen = profiles[which]
+                val sr = if (chosen == "SYNTH") 44100 else curSr
+                val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
+                applyAudioSettingsConfig(context, sr, 128, curInterp, poly, true, curDev, chosen)
+                runCatching {
+                    nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f)
+                    nativeSetCrossfadeSamples(256)
+                }
+                onApplied()
+                dlg.dismiss()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
 }
 
 private fun getCurrentVersionCode(context: Context): Long {
@@ -1455,17 +1606,17 @@ private fun ChannelOledVisor(
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                .pointerInput(onVolumeChange) {
-                    var dragVol = layer.volume.coerceIn(0f, 1f)
-                    detectVerticalDragGestures(
-                        onDragStart = { dragVol = layer.volume.coerceIn(0f, 1f) },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            dragVol = (dragVol - (dragAmount / 180f)).coerceIn(0f, 1f)
-                            onVolumeChange(dragVol)
-                        }
-                    )
-                }
+            .pointerInput(onVolumeChange) {
+                var dragVol = layer.volume.coerceIn(0f, 1f)
+                detectVerticalDragGestures(
+                    onDragStart = { dragVol = layer.volume.coerceIn(0f, 1f) },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragVol = (dragVol - (dragAmount / 180f)).coerceIn(0f, 1f)
+                        onVolumeChange(dragVol)
+                    }
+                )
+            }
             .padding(6.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1826,156 +1977,4 @@ private fun openUrlInBrowser(context: Context, url: String) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
-}
-
-@Composable
-private fun Sf2LibraryDialog(
-    layerIndex: Int,
-    layer: LayerUiState,
-    palette: StagePalette,
-    onDismiss: () -> Unit,
-    onPickNewSf2: () -> Unit,
-    onOpenLibrarySheet: () -> Unit,
-    onPreviewPreset: (Int) -> Unit,
-    onApplyPreset: (Int) -> Unit
-) {
-    val presetCount = layer.presetCount.coerceAtLeast(0)
-    var selectedIdx by remember(layerIndex, layer.presetIndex) {
-        mutableStateOf(layer.presetIndex.coerceAtLeast(0))
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            color = palette.surface,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
-                Text(
-                    text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
-                    color = palette.textMuted
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenLibrarySheet) { Text("Livraria") }
-                    OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
-                    OutlinedButton(
-                        enabled = presetCount > 0,
-                        onClick = { onPreviewPreset(selectedIdx) }
-                    ) { Text("Prévia") }
-                }
-                if (presetCount == 0) {
-                    Text(
-                        text = if (layer.presetName.isNotBlank()) "Atual: ${layer.presetName}" else "Importe um arquivo .sf2 para listar os timbres.",
-                        color = palette.textMuted
-                    )
-                } else {
-                    LazyColumn(modifier = Modifier.weight(1f, fill = true)) {
-                        items(count = presetCount) { idx ->
-                            val active = idx == selectedIdx
-                            val label = if (idx == layer.presetIndex && layer.presetName.isNotBlank()) {
-                                "${idx + 1}. ${layer.presetName}"
-                            } else {
-                                "Preset ${idx + 1}"
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedIdx = idx
-                                        onPreviewPreset(idx)
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (active) palette.accent else palette.textPrimary
-                                )
-                                if (active) Text("ATIVO", color = palette.accent)
-                            }
-                        }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancelar") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        enabled = presetCount > 0,
-                        onClick = {
-                            onApplyPreset(selectedIdx)
-                            onDismiss()
-                        }
-                    ) { Text("Selecionar no Fader") }
-                }
-            }
-        }
-}
-
-
-
-    private fun applyAudioSettingsConfig(
-        context: Context,
-        sampleRate: Int,
-        bufferFrames: Int,
-        interpQuality: Int,
-        polyphony: Int,
-        lowLatency: Boolean,
-        outputDeviceId: Int,
-        profile: String
-    ) {
-        val velCurve = when (profile.uppercase()) {
-            "SOFT", "CHURCH", "PIANO" -> 1
-            "HARD", "SYNTH" -> 2
-            else -> 0
-        }
-        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putInt("sample_rate", sampleRate)
-            .putInt("buffer_frames", bufferFrames)
-            .putInt("interp_quality", interpQuality)
-            .putInt("polyphony", polyphony)
-            .putBoolean("low_latency", lowLatency)
-            .putInt("output_device_id", outputDeviceId)
-            .putString("profile", profile)
-            .apply()
-        runCatching {
-            nativeSetSampleRate(sampleRate)
-            nativeSetPolyphonyLimit(polyphony)
-            nativeSetAudioProfile(interpQuality, velCurve)
-            if (outputDeviceId != 0) nativeSetOutputDevice(outputDeviceId)
-        }
-    }
-
-    private fun showAudioSettingsDialog(context: android.content.Context, onApplied: () -> Unit = {}) {
-        val prefs = context.getSharedPreferences("tm_audio_config", Context.MODE_PRIVATE)
-        val curSr = prefs.getInt("sample_rate", 48000)
-        val curPoly = prefs.getInt("polyphony", 64)
-        val curInterp = prefs.getInt("interp_quality", 1)
-        val curDev = prefs.getInt("output_device_id", 0)
-        val curProf = prefs.getString("profile", "CHURCH") ?: "CHURCH"
-        val profiles = arrayOf("CHURCH", "PIANO", "SYNTH", "SOFT", "HARD")
-        val idx = profiles.indexOfFirst { it.equals(curProf, true) }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(context)
-            .setTitle("Configuracoes de Audio")
-            .setSingleChoiceItems(profiles, idx) { dlg, which ->
-                val chosen = profiles[which]
-                val sr = if (chosen == "SYNTH") 44100 else curSr
-                val poly = if (chosen == "CHURCH" || chosen == "PIANO") 96 else curPoly
-                applyAudioSettingsConfig(context, sr, 128, curInterp, poly, true, curDev, chosen)
-                runCatching {
-                    nativeSetReverbParams(if (chosen == "CHURCH") 0.78f else 0.55f, 0.42f, 0.35f)
-                    nativeSetCrossfadeSamples(256)
-                }
-                onApplied()
-                dlg.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
-    }
 }
