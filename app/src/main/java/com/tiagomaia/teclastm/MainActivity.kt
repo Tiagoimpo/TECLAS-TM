@@ -1915,8 +1915,7 @@ private fun Sf2LibraryDialog(
                 }
             }
         }
-    }
-    private fun showAudioSettingsDialog(context: android.content.Context, onApplied: () -> Unit = {}) {
+    }) {
         val prefs = getSharedPreferences("tm_audio_config", MODE_PRIVATE)
         val curSr = prefs.getInt("sample_rate", 48000)
         val curPoly = prefs.getInt("polyphony", 64)
@@ -1939,5 +1938,7 @@ private fun Sf2LibraryDialog(
             .setNegativeButton("Fechar", null)
             .show()
     }
+
+fun showAudioSettingsDialog(context: android.content.Context, onApplied: () -> Unit = {}
 
 }
