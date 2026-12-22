@@ -44,6 +44,7 @@ if(EXISTS "${FLUIDLITE_DIR}/CMakeLists.txt" AND EXISTS "${FLUIDLITE_DIR}/include
     add_subdirectory("${FLUIDLITE_DIR}" fluidlite_build)
     target_include_directories(teclastm PRIVATE "${FLUIDLITE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/fluidlite_build/fluidlite")
     target_compile_definitions(teclastm PRIVATE USE_FLUIDLITE=1)
+    target_sources(teclastm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/engine_v2/fluidlite_bridge.cpp")
     target_link_libraries(teclastm PRIVATE fluidlite oboe::oboe ${log-lib} android)
 elseif(EXISTS "${FLUIDSYNTH_LIB}" AND EXISTS "${FLUIDSYNTH_INC}/fluidsynth.h")
     message(STATUS "TECLAS-TM: FluidSynth encontrado para ${ANDROID_ABI} — ativando backend USE_FLUIDSYNTH")
