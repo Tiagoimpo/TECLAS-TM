@@ -1085,7 +1085,7 @@ private fun StageScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (showKnobsRack) 0.42f else 0.48f),
+                .weight(if (showKnobsRack) 0.46f else 0.52f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             layers.take(4).forEachIndexed { idx, layer ->
