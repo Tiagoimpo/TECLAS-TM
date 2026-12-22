@@ -17,7 +17,7 @@
 namespace {
 
 constexpr int MAX_LAYERS = 4;
-constexpr float TSF_GAIN_DB = 8.0f;
+constexpr float TSF_GAIN_DB = 3.0f;
 constexpr int TSF_MAX_VOICES = 96;
 
 struct LayerSlot {
@@ -217,6 +217,19 @@ public:
             }
         }
 
+        drainMidiQueue();
+        const float compTarget = std::clamp(compGain_, 0.25f, 2.5f);
+        for (int f = 0; f < numFrames; ++f) {
+            int iL = f * 2, iR = iL + 1;
+            if (iR >= totalSamples) break;
+            float peak = std::max(std::fabs(out[iL]), std::fabs(out[iR]));
+            float coeff = peak > compEnv_ ? 0.08f : 0.0015f;
+            compEnv_ += (peak - compEnv_) * coeff;
+            float gr = compEnv_ > 0.45f ? (0.45f / compEnv_) : 1.0f;
+            float g = compTarget * std::clamp(gr, 0.4f, 1.0f);
+            out[iL] *= g;
+            out[iR] *= g;
+        }
         const float lowGain = std::pow(10.0f, eqLowDb_ / 20.0f);
         const float midGain = std::pow(10.0f, eqMidDb_ / 20.0f);
         const float highGain = std::pow(10.0f, eqHighDb_ / 20.0f);
@@ -239,23 +252,72 @@ public:
             out[iL] = lpL * lowGain + midL * midGain + hiL * highGain;
             out[iR] = lpR * lowGain + midR * midGain + hiR * highGain;
         }
-        // Limiter transparente de palco: sinal limpo ate 0.85, compressao rapida acima
+        const float choWet = std::clamp(chorusMix_, 0.0f, 0.8f);
+        const float dlyWet = std::clamp(delayMix_, 0.0f, 0.8f);
+        if (choWet > 0.001f || dlyWet > 0.001f) {
+            constexpr int kDlyMask = 32767;
+            constexpr int kDlyTapL = 14400, kDlyTapR = 16800;
+            const float phaseInc = (2.0f * 3.14159265f * 0.65f) / (float)std::max(sampleRate_, 8000);
+            for (int f = 0; f < numFrames; ++f) {
+                int iL = f * 2, iR = iL + 1;
+                if (iR >= totalSamples) break;
+                int dIdx = delayIdx_ & kDlyMask;
+                if (choWet > 0.001f) {
+                    float lfoL = std::sin(chorusPhase_);
+                    float lfoR = std::sin(chorusPhase_ + 1.5707963f);
+                    int tapL = (int)(560.0f + lfoL * 220.0f);
+                    int tapR = (int)(620.0f + lfoR * 220.0f);
+                    float cL = delayBufL_[(dIdx - tapL) & kDlyMask];
+                    float cR = delayBufR_[(dIdx - tapR) & kDlyMask];
+                    out[iL] += cL * choWet * 0.6f;
+                    out[iR] += cR * choWet * 0.6f;
+                    chorusPhase_ += phaseInc;
+                    if (chorusPhase_ > 6.2831853f) chorusPhase_ -= 6.2831853f;
+                }
+                float dL = delayBufL_[(dIdx - kDlyTapL) & kDlyMask];
+                float dR = delayBufR_[(dIdx - kDlyTapR) & kDlyMask];
+                delayBufL_[dIdx] = out[iL] + dL * 0.35f;
+                delayBufR_[dIdx] = out[iR] + dR * 0.35f;
+                if (dlyWet > 0.001f) {
+                    out[iL] += dL * dlyWet * 0.55f;
+                    out[iR] += dR * dlyWet * 0.55f;
+                }
+                delayIdx_ = (dIdx + 1) & kDlyMask;
+            }
+        }
+        const float revWet = std::clamp(reverbMix_, 0.0f, 0.85f);
+        if (revWet > 0.001f) {
+            constexpr int kRevMask = 16383;
+            constexpr int kTap1 = 3119, kTap2 = 5413, kTap3 = 8237;
+            for (int f = 0; f < numFrames; ++f) {
+                int iL = f * 2, iR = iL + 1;
+                if (iR >= totalSamples) break;
+                int idx = reverbIdx_ & kRevMask;
+                float wetL = 0.5f * (reverbBufL_[(idx - kTap1) & kRevMask] + reverbBufR_[(idx - kTap2) & kRevMask]);
+                float wetR = 0.5f * (reverbBufR_[(idx - kTap1) & kRevMask] + reverbBufL_[(idx - kTap3) & kRevMask]);
+                reverbBufL_[idx] = out[iL] + wetL * 0.55f;
+                reverbBufR_[idx] = out[iR] + wetR * 0.55f;
+                out[iL] += wetL * revWet;
+                out[iR] += wetR * revWet;
+                reverbIdx_ = (idx + 1) & kRevMask;
+            }
+        }
+        // Limiter estereo real (L/R acoplados): evita desequilibrio em acordes
         constexpr float threshold = 0.85f;
         constexpr float releaseCoeff = 0.002f;
-        for (int s = 0; s < totalSamples; ++s) {
-            float x = out[s];
-            float absX = std::fabs(x);
-            float targetGain = 1.0f;
-            if (absX > threshold) {
-                targetGain = threshold / absX;
-            }
+        for (int f = 0; f < numFrames; ++f) {
+            int iL = f * 2;
+            int iR = iL + 1;
+            if (iR >= totalSamples) break;
+            float peak = std::max(std::fabs(out[iL]), std::fabs(out[iR]));
+            float targetGain = peak > threshold ? (threshold / peak) : 1.0f;
             if (targetGain < limiterGain_) {
                 limiterGain_ = targetGain;
             } else {
                 limiterGain_ += (1.0f - limiterGain_) * releaseCoeff;
             }
-            float y = x * limiterGain_;
-            out[s] = std::clamp(y, -0.99f, 0.99f);
+            out[iL] = std::clamp(out[iL] * limiterGain_, -0.99f, 0.99f);
+            out[iR] = std::clamp(out[iR] * limiterGain_, -0.99f, 0.99f);
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -289,11 +351,69 @@ private:
     float eqLowStateL_ = 0.0f, eqLowStateR_ = 0.0f;
     float eqHighStateL_ = 0.0f, eqHighStateR_ = 0.0f;
     float reverbMix_ = 0.15f;
+    float reverbBufL_[16384]{};
+    float reverbBufR_[16384]{};
+    int reverbIdx_ = 0;
     float chorusMix_ = 0.0f;
     float delayMix_ = 0.0f;
+    float delayBufL_[32768]{};
+    float delayBufR_[32768]{};
+    int delayIdx_ = 0;
+    float chorusPhase_ = 0.0f;
     float compGain_ = 1.0f;
+    float compEnv_ = 0.0f;
+    struct MidiEvent { uint8_t status; uint8_t d1; uint8_t d2; };
+    static constexpr int MIDI_RING_SIZE = 256;
+    MidiEvent midiRing_[MIDI_RING_SIZE]{};
+    std::atomic<uint32_t> midiHead_{0};
+    std::atomic<uint32_t> midiTail_{0};
+    float exprGain_ = 1.0f;
+    float modDepth_ = 0.0f;
+
 
 public:
+    bool pushMidi(uint8_t status, uint8_t d1, uint8_t d2) {
+        uint32_t h = midiHead_.load(std::memory_order_relaxed);
+        uint32_t next = (h + 1) % MIDI_RING_SIZE;
+        if (next == midiTail_.load(std::memory_order_acquire)) return false;
+        midiRing_[h] = {status, d1, d2};
+        midiHead_.store(next, std::memory_order_release);
+        return true;
+    }
+    void drainMidiQueue() {
+        uint32_t t = midiTail_.load(std::memory_order_relaxed);
+        uint32_t h = midiHead_.load(std::memory_order_acquire);
+        while (t != h) {
+            MidiEvent ev = midiRing_[t];
+            uint8_t cmd = ev.status & 0xF0;
+            if (cmd == 0x90 && ev.d2 > 0) {
+                noteOn(ev.d1, ev.d2);
+            } else if (cmd == 0x80 || (cmd == 0x90 && ev.d2 == 0)) {
+                noteOff(ev.d1);
+            } else if (cmd == 0xB0) {
+                if (ev.d1 == 64) setSustain(ev.d2 >= 64);
+                else if (ev.d1 == 11) exprGain_ = std::clamp(ev.d2 / 127.0f, 0.0f, 1.0f);
+                else if (ev.d1 == 1) modDepth_ = std::clamp(ev.d2 / 127.0f, 0.0f, 1.0f);
+                else if (ev.d1 == 123) allNotesOff();
+            } else if (cmd == 0xE0) {
+                int bend = ((int)ev.d2 << 7) | (int)ev.d1;
+                float norm = (bend - 8192) / 8192.0f;
+                setPitchBend(norm);
+            }
+            t = (t + 1) % MIDI_RING_SIZE;
+        }
+        midiTail_.store(t, std::memory_order_release);
+    }
+    void setEq(float lowDb, float midDb, float highDb) {
+        eqLowDb_ = lowDb; eqMidDb_ = midDb; eqHighDb_ = highDb;
+    }
+    void setFxMix(float reverb, float chorus, float delay) {
+        reverbMix_ = reverb; chorusMix_ = chorus; delayMix_ = delay;
+    }
+    void setCompGain(float gain) { compGain_ = gain; }
+    void setSampleRate(int32_t sr) {
+        if (sr == 44100 || sr == 48000) sampleRate_ = sr;
+    }
     int32_t getXRuns() {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (!stream_) return 0;
@@ -400,4 +520,24 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeGetXRuns(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeSetOutputDevice(JNIEnv*, jobject, jint deviceId) {
     gEngine.setOutputDeviceId(deviceId);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetEq(JNIEnv*, jobject, jfloat lowDb, jfloat midDb, jfloat highDb) {
+    gEngine.setEq(lowDb, midDb, highDb);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetFxMix(JNIEnv*, jobject, jfloat rev, jfloat cho, jfloat dly) {
+    gEngine.setFxMix(rev, cho, dly);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetCompGain(JNIEnv*, jobject, jfloat gain) {
+    gEngine.setCompGain(gain);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetSampleRate(JNIEnv*, jobject, jint sr) {
+    gEngine.setSampleRate(sr);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativePushMidi(JNIEnv*, jobject, jint status, jint d1, jint d2) {
+    gEngine.pushMidi((uint8_t)status, (uint8_t)d1, (uint8_t)d2);
 }
