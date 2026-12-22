@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <android/log.h>
+#include <atomic>
 #include <mutex>
 #include <memory>
 #include "third_party/engine_v2/fluidlite_bridge.h"
@@ -10,7 +11,14 @@
 namespace {
 std::mutex g_v2_mutex;
 std::unique_ptr<teclastm::v2::FluidLiteBridge> g_bridge;
+std::atomic<teclastm::v2::FluidLiteBridge*> g_active_bridge{nullptr};
 } // namespace
+
+namespace teclastm::v2 {
+FluidLiteBridge* getActiveBridge() {
+    return g_active_bridge.load(std::memory_order_acquire);
+}
+} // namespace teclastm::v2
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_v2Init(
@@ -20,6 +28,7 @@ Java_com_tiagomaia_teclastm_MainActivity_v2Init(
         g_bridge = std::make_unique<teclastm::v2::FluidLiteBridge>();
     }
     const bool ok = g_bridge->init(sampleRate, polyphony > 0 ? polyphony : 128);
+    g_active_bridge.store(ok ? g_bridge.get() : nullptr, std::memory_order_release);
     LOGI("v2Init(sr=%.1f, poly=%d) -> %s", sampleRate, polyphony, ok ? "true" : "false");
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -47,6 +56,7 @@ Java_com_tiagomaia_teclastm_MainActivity_v2LoadSf2(
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_v2Release(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_v2_mutex);
+    g_active_bridge.store(nullptr, std::memory_order_release);
     if (g_bridge) {
         g_bridge->shutdown();
         g_bridge.reset();

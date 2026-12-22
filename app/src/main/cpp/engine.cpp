@@ -5,6 +5,8 @@
 #include <mutex>
 #include <vector>
 #include <algorithm>
+namespace teclastm::v2 { class FluidLiteBridge; FluidLiteBridge* getActiveBridge(); }
+
 #include <cmath>
 #include <memory>
 #include <string>
@@ -277,6 +279,7 @@ public:
 
     void noteOff(int note) {
         for (int i = 0; i < MAX_LAYERS; ++i) {
+        if (auto* b = teclastm::v2::getActiveBridge()) { b->noteOff(0, note); }
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -419,7 +422,11 @@ public:
             fluid_synth_write_float(layers_[i].synth, numFrames, scratch_.data(), 0, 2, scratch_.data(), 1, 2);
 #else
             if (!layers_[i].font) continue;
-            tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
+            if (i == 0 && teclastm::v2::getActiveBridge()) {
+                    teclastm::v2::getActiveBridge()->renderFloatStereo(scratch_.data(), numFrames);
+                } else {
+                    tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
+                }
 #endif
 
             for (int s = 0; s < totalSamples; ++s) {
