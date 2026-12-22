@@ -37,6 +37,7 @@ public:
 
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
+            ->setDeviceId(outputDeviceId_ > 0 ? outputDeviceId_ : oboe::kUnspecified)
                ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
                ->setSharingMode(oboe::SharingMode::Exclusive)
                ->setFormat(oboe::AudioFormat::Float)
@@ -53,6 +54,7 @@ public:
             stream_.reset();
             oboe::AudioStreamBuilder fallback;
             fallback.setDirection(oboe::Direction::Output)
+                ->setDeviceId(outputDeviceId_ > 0 ? outputDeviceId_ : oboe::kUnspecified)
                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
                 ->setSharingMode(oboe::SharingMode::Shared)
                 ->setFormat(oboe::AudioFormat::Float)
@@ -252,7 +254,7 @@ private:
     std::mutex streamMutex_;
     std::shared_ptr<oboe::AudioStream> stream_;
 public:
-    void setOutputDeviceId(int32_t id) { outputDeviceId_ = id; if (stream_) { stream_->stop(); stream_->close(); stream_.reset(); } }
+    void setOutputDeviceId(int32_t id) { outputDeviceId_ = id; { std::lock_guard<std::mutex> lock(streamMutex_); if (stream_) { stream_->stop(); stream_->close(); stream_.reset(); } } }
 private:
     int32_t outputDeviceId_ = 0;
     int sampleRate_ = 48000;
