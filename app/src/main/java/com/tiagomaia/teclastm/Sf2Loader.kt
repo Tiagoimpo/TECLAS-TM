@@ -10,8 +10,9 @@ import java.io.FileOutputStream
 object Sf2Storage {
     fun copyUriToLayerSf2(context: Context, uri: Uri, layer: Int): String? {
         val dir = File(context.filesDir, "sf2_layers").apply { mkdirs() }
-        val targetFile = File(dir, "layer_${layer.coerceAtLeast(0)}.sf2")
-        val tempFile = File(dir, "layer_${layer.coerceAtLeast(0)}.tmp")
+        val safeLayer = layer.coerceAtLeast(0)
+        val targetFile = File(dir, "layer_${safeLayer}.sf2")
+        val tempFile = File(dir, "layer_${safeLayer}.tmp")
 
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -52,9 +53,10 @@ suspend fun loadSoundFontFromUri(
     runCatching {
         val cacheDir = File(context.cacheDir, "sf2").apply { mkdirs() }
         val targetFile = File(cacheDir, "active_layer.sf2")
+        val tempFile = File(cacheDir, "active_layer.tmp")
 
         context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(targetFile, false).use { output ->
+            FileOutputStream(tempFile, false).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     val read = input.read(buffer)
@@ -65,8 +67,15 @@ suspend fun loadSoundFontFromUri(
             }
         } ?: error("Não foi possível abrir o stream do ficheiro .sf2")
 
-        if (!targetFile.exists() || targetFile.length() == 0L) {
+        if (!tempFile.exists() || tempFile.length() == 0L) {
+            tempFile.delete()
             error("Ficheiro .sf2 vazio após copiar para cache")
+        }
+
+        if (targetFile.exists()) targetFile.delete()
+        if (!tempFile.renameTo(targetFile)) {
+            tempFile.copyTo(targetFile, overwrite = true)
+            tempFile.delete()
         }
 
         val ok = onNativeLoad(targetFile.absolutePath)
