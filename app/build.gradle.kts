@@ -42,11 +42,15 @@ android {
     buildTypes {
         debug {
             val ksPath = System.getenv("KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("fixedKeystore")
+            if (!ksPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("fixedKeystore")
+            }
         }
         release {
             val ksPath = System.getenv("KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("fixedKeystore")
+            if (!ksPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("fixedKeystore")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
