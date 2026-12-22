@@ -535,12 +535,13 @@ public:
             out[iL] = std::clamp(out[iL] * limiterGain_, -0.99f, 0.99f);
             out[iR] = std::clamp(out[iR] * limiterGain_, -0.99f, 0.99f);
         }
-            // Etapa 3: soft limiter / headroom final antes do Oboe
-    const float ceilGain = 0.92f;
-    const float drive = 1.15f;
+            // Etapa 3 (ajuste): sem dupla saturação em série; garante faixa segura
     for (int i = 0; i < totalSamples; ++i) {
-        const float s = out[i] * drive;
-        out[i] = std::tanh(s) * ceilGain;
+        float s = out[i];
+        if (s != s) s = 0.0f;
+        if (s > 0.95f) s = 0.95f;
+        if (s < -0.95f) s = -0.95f;
+        out[i] = s;
     }
     return oboe::DataCallbackResult::Continue;
     }
