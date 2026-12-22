@@ -1,11 +1,5 @@
 #include "third_party/engine_v2/fluidlite_bridge.h"
-#if __has_include("fluidlite.h")
-#include "fluidlite.h"
-#elif __has_include("../fluidlite/include/fluidlite.h")
 #include "../fluidlite/include/fluidlite.h"
-#else
-#include "../../fluidlite/include/fluidlite.h"
-#endif
 
 namespace teclastm::v2 {
 
