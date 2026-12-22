@@ -40,12 +40,13 @@ jobs:
           KEYSTORE_B64: ${{ secrets.TECLAS_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/teclas-fixed.jks"
+            KS_OUT="$RUNNER_TEMP/teclas-fixed.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS_OUT"
           fi
+          if [ -f "$KS_OUT" ]; then echo "KEYSTORE_PATH=$KS_OUT" >> "$GITHUB_ENV"; fi
 
       - name: Build Debug APK
         env:
-          KEYSTORE_PATH: ${{ secrets.TECLAS_KEYSTORE_B64 != '' && format('{0}/teclas-fixed.jks', runner.temp) || '' }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
