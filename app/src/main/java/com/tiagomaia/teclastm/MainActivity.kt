@@ -1918,7 +1918,7 @@ private fun Sf2LibraryDialog(
 }
 
 
-}
+
     private fun applyAudioSettingsConfig(
         context: Context,
         sampleRate: Int,
