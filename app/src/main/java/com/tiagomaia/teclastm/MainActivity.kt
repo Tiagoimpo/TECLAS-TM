@@ -1040,6 +1040,7 @@ class MainActivity : ComponentActivity() {
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
+        runCatching { v2Release() }
         super.onDestroy()
     }
 
@@ -1067,6 +1068,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeGetXRuns(): Int
     external fun nativeGetPresetCount(layer: Int): Int
     external fun nativeGetPresetName(layer: Int, index: Int): String
+    external fun v2Init(sampleRate: Double, polyphony: Int): Boolean
+    external fun v2LoadSf2(sf2Path: String): Boolean
+    external fun v2Release()
 
     companion object {
         init {
