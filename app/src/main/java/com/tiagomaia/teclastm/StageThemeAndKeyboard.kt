@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -46,11 +47,20 @@ fun TeclasPianoSection(
     startMidiNote: Int = 48,
     whiteKeyCount: Int = 22,
     splitEnabled: Boolean = false,
-    splitMidiNote: Int = startMidiNote + 14
+    splitMidiNote: Int = startMidiNote + 14,
+    onPitchBendChange: (Float) -> Unit = {},
+    onModWheelChange: (Float) -> Unit = {}
 ) {
     var pitchValue by remember { mutableFloatStateOf(0.5f) }
     var modValue by remember { mutableFloatStateOf(0.15f) }
     val activeNotes = remember { mutableStateListOf<Int>() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeNotes.toList().forEach { note -> onNoteOff(note) }
+            activeNotes.clear()
+        }
+    }
 
     val whiteNotes = remember(startMidiNote, whiteKeyCount) {
         val semitonesInOctave = intArrayOf(0, 2, 4, 5, 7, 9, 11)
@@ -91,7 +101,10 @@ fun TeclasPianoSection(
                 label = "PITCH",
                 value = pitchValue,
                 accent = palette.accent,
-                onChange = { pitchValue = it },
+                onChange = { ratio ->
+                    pitchValue = ratio
+                    onPitchBendChange((ratio * 2f) - 1f)
+                },
                 modifier = Modifier.weight(1f)
             )
             val lastNote = activeNotes.lastOrNull()
@@ -108,7 +121,10 @@ fun TeclasPianoSection(
                 label = "MOD",
                 value = modValue,
                 accent = palette.border,
-                onChange = { modValue = it },
+                onChange = { ratio ->
+                    modValue = ratio
+                    onModWheelChange(ratio)
+                },
                 modifier = Modifier.weight(1f)
             )
         }
