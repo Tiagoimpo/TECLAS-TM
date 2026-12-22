@@ -445,10 +445,13 @@ public:
             if (iR >= totalSamples) break;
 
             float peak = std::max(std::fabs(out[iL]), std::fabs(out[iR]));
-            float coeff = peak > compEnv_ ? 0.08f : 0.0015f;
+            if (!std::isfinite(peak)) peak = 0.0f;
+            if (!std::isfinite(compEnv_)) compEnv_ = 0.0f;
+            float coeff = peak > compEnv_ ? 0.12f : 0.015f;
             compEnv_ += (peak - compEnv_) * coeff;
             float gr = compEnv_ > 0.45f ? (0.45f / compEnv_) : 1.0f;
             float g = compTarget * std::clamp(gr, 0.4f, 1.0f);
+            if (!std::isfinite(g)) g = 1.0f;
 
             float l = out[iL] * g;
             float r = out[iR] * g;
