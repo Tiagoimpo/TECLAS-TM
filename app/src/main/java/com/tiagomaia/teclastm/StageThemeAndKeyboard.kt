@@ -3,6 +3,7 @@ package com.tiagomaia.teclastm
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +79,7 @@ fun TeclasPianoSection(
                 .background(palette.surface.copy(alpha = 0.85f))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             PianoControlStrip(
                 label = "PITCH",
@@ -85,6 +87,16 @@ fun TeclasPianoSection(
                 accent = palette.accent,
                 onChange = { pitchValue = it },
                 modifier = Modifier.weight(1f)
+            )
+            val lastNote = activeNotes.lastOrNull()
+            Text(
+                text = lastNote?.let { "${noteNames[it % 12]}${(it / 12) - 1}" } ?: "--",
+                color = if (lastNote != null) palette.accent else palette.textMuted,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
             )
             PianoControlStrip(
                 label = "MOD",
@@ -139,6 +151,7 @@ fun TeclasPianoSection(
                                 when (event.type) {
                                     PointerEventType.Press, PointerEventType.Move -> {
                                         if (event.type == PointerEventType.Press || primaryChange.pressed) {
+                                            primaryChange.consume()
                                             if (currentNote != hitNote) {
                                                 currentNote?.let { prev ->
                                                     activeNotes.remove(prev)
@@ -282,9 +295,15 @@ private fun PianoControlStrip(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(8.dp)
+                .height(10.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(Color(0xFF1A2234))
+                .pointerInput(label) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onChange(ratio)
+                    }
+                }
                 .pointerInput(label) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
