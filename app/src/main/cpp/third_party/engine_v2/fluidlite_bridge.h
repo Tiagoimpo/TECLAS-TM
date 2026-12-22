@@ -22,4 +22,6 @@ private:
     int sfId_ = -1;
 };
 
+FluidLiteBridge* getActiveBridge();
+
 } // namespace teclastm::v2
