@@ -25,6 +25,7 @@ jobs:
 
       - name: Bootstrap Gradle Wrapper if missing
         run: |
+          set -euo pipefail
           if [ ! -f ./gradlew ]; then
             gradle wrapper --gradle-version 8.11.1 --distribution-type bin
             chmod +x gradlew
@@ -32,6 +33,7 @@ jobs:
 
       - name: Download TinySoundFont header
         run: |
+          set -euo pipefail
           mkdir -p app/src/main/cpp/third_party
           curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
 
@@ -39,11 +41,19 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.TECLAS_TM }}
         run: |
+          set -euo pipefail
+          KS_OUT="$RUNNER_TEMP/teclas-fixed.jks"
           if [ -n "$KEYSTORE_B64" ]; then
-            KS_OUT="$RUNNER_TEMP/teclas-fixed.jks"
-          printf "%s" "$KEYSTORE_B64" | tr -d "\r\n " | base64 -d > "$KS_OUT" || { echo "WARN: TECLAS_TM base64 invalido, seguindo sem keystore"; rm -f "$KS_OUT"; }
+            printf "%s" "$KEYSTORE_B64" | tr -d "\r\n " | base64 -d > "$KS_OUT" || {
+              echo "WARN: TECLAS_TM base64 invalido, seguindo sem keystore"
+              rm -f "$KS_OUT"
+            }
           fi
-          if [ -f "$KS_OUT" ]; then echo "KEYSTORE_PATH=$KS_OUT" >> "$GITHUB_ENV"; fi
+          if [ -f "$KS_OUT" ] && [ -s "$KS_OUT" ]; then
+            echo "KEYSTORE_PATH=$KS_OUT" >> "$GITHUB_ENV"
+          else
+            echo "INFO: Keystore nao configurada; usando assinatura padrao do Gradle"
+          fi
 
       - name: Build Debug APK
         env:
@@ -54,6 +64,7 @@ jobs:
 
       - name: Prepare APK with expected release name
         run: |
+          set -euo pipefail
           APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           test -n "$APK_SRC"
           mkdir -p dist
@@ -68,10 +79,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           TAG="v1.2.0"
           ASSET="dist/TECLAS-TM-debug.apk"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Ajuste no StageScreen e mixer L1-L4"
+            gh release create "$TAG" "$ASSET" --title "TECLAS-TM v1.2.0" --notes "Build XM-5: StageScreen, mixer L1-L4, SF2 e Oboe"
           else
             gh release upload "$TAG" "$ASSET" --clobber
           fi
