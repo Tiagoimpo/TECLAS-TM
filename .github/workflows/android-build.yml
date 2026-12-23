@@ -62,6 +62,13 @@ jobs:
             echo "INFO: Keystore nao configurada; usando assinatura padrao do Gradle"
           fi
 
+      - name: Test Gemini API key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          test -n "$GEMINI_API_KEY"
+          echo "GEMINI_API_KEY carregada com sucesso"
+
       - name: Build Debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
