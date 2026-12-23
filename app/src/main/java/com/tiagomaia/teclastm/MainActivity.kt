@@ -2001,14 +2001,14 @@ fun TeclasKnobControl(
             .sizeIn(minWidth = 64.dp, minHeight = 76.dp)
             .pointerInput(label) {
                 detectTapGestures(
-                    onDoubleTap = { latestChange(defaultValue.coerceIn(0f, 1f)) }
+                    onDoubleTap = { latestChange.value(defaultValue.coerceIn(0f, 1f)) }
                 )
             }
             .pointerInput(label) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()
                     val next = (latestValue - (dragAmount / 140f)).coerceIn(0f, 1f)
-                    latestChange(next)
+                    latestChange.value(next)
                 }
             }
     ) {
