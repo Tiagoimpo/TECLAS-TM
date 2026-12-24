@@ -738,6 +738,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPickSf2 = { idx ->
+                            selectedLayerState.intValue = idx
                             pendingPickLayer = idx
                             libraryLayer = idx
                         },
