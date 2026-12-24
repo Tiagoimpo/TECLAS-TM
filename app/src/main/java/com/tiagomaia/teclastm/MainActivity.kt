@@ -546,7 +546,7 @@ class MainActivity : ComponentActivity() {
                                         .putString("audio_output_device_name", savedCfg.outputDeviceName)
                                         .apply()
                                     applyEngineConfig(savedCfg, reinitIfNeeded = true)
-                                    layersState.forEach { state ->
+                                    (layersState + moduleLayersState).forEach { state ->
                                         if (state.sf2Path != null && engineReady) {
                                             loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
                                         }
@@ -1384,7 +1384,8 @@ private fun StageScreen(
                 palette = palette, visorStyle = visorStyle, layerCcs = layerCcs,
                 onSelectLayer = onSelectLayer, onToggleLayer = onToggleLayer, onVolumeChange = onVolumeChange,
                 onPickSf2 = onPickSf2, onStepPreset = onStepPreset, onLearnLayerCc = onLearnLayerCc,
-                onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic
+                onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic,
+                keyboardPreset = keyboardPreset, splitMode = splitMode, onTestNote = onTestNote
             )
         } else {
         Row(
@@ -1484,14 +1485,15 @@ private fun ModuleFaderPanel(
     visorStyle: VisorStyle, layerCcs: List<Int>, onSelectLayer: (Int) -> Unit,
     onToggleLayer: (Int, Boolean) -> Unit, onVolumeChange: (Int, Float) -> Unit,
     onPickSf2: (Int) -> Unit, onStepPreset: (Int, Int) -> Unit, onLearnLayerCc: (Int) -> Unit,
-    onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit
+    onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit,
+    keyboardPreset: KeyboardPreset, splitMode: Boolean, onTestNote: (Int, Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("8 PARTS INDEPENDENTES", color = palette.accent, fontWeight = FontWeight.ExtraBold)
             MiniBtn("PANIC", palette, true, onPanic)
         }
-        Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth().weight(0.62f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             layers.forEach { layer ->
                 val idx = layer.index
                 MixerChannelColumn(
@@ -1507,6 +1509,15 @@ private fun ModuleFaderPanel(
             MasterFaderColumn(value = masterVolume, palette = palette, modifier = Modifier.width(76.dp).fillMaxHeight(), onValueChange = onMasterVolumeChange)
         }
         Text("Cada PART possui timbre, volume, mute e biblioteca SF2 próprios.", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
+        TeclasPianoSection(
+            palette = palette,
+            onNoteOn = { note, _ -> onTestNote(note, true) },
+            onNoteOff = { note -> onTestNote(note, false) },
+            modifier = Modifier.fillMaxWidth().weight(0.32f),
+            startMidiNote = keyboardPreset.startNote,
+            whiteKeyCount = keyboardPreset.whiteKeys,
+            splitEnabled = splitMode
+        )
     }
 }
 
