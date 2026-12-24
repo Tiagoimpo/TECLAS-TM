@@ -26,7 +26,7 @@
 
 namespace {
 
-constexpr int MAX_LAYERS = 8;
+constexpr int MAX_LAYERS = 12;
 constexpr float TSF_GAIN_DB = 3.0f;
 constexpr int DEFAULT_MAX_VOICES = 256;
 constexpr int MAX_VOICES_CAP = 512;
