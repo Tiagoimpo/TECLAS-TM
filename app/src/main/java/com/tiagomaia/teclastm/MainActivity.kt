@@ -1510,7 +1510,8 @@ private fun ModuleFaderPanel(
                     onSelect = { onSelectLayer(idx) }, onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
                     visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
-                    onLearnCc = { onLearnLayerCc(idx) }
+                    onLearnCc = { onLearnLayerCc(idx) },
+                    channelTitle = "PART ${(idx - 3).toString().padStart(2, '0')}"
                 )
             }
             MasterFaderColumn(value = masterVolume, palette = palette, modifier = Modifier.width(76.dp).fillMaxHeight(), onValueChange = onMasterVolumeChange)
@@ -1682,7 +1683,8 @@ private fun MixerChannelColumn(
     onPickSf2: () -> Unit,
     visorStyle: VisorStyle = VisorStyle.OLED_PRO,
     onStepPreset: (Int) -> Unit,
-    onLearnCc: () -> Unit = {}
+    onLearnCc: () -> Unit = {},
+    channelTitle: String? = null
 ) {
     val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
     Column(
@@ -1696,7 +1698,7 @@ private fun MixerChannelColumn(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            "L${layer.index + 1}",
+            channelTitle ?: "L${layer.index + 1}",
             color = if (isSelected) palette.accent else palette.textPrimary,
             fontWeight = FontWeight.ExtraBold
         )
