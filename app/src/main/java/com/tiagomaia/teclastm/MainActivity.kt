@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
     private var activeDownloadReceiver: BroadcastReceiver? = null
     private val layersState = mutableStateListOf<LayerUiState>()
     private val moduleLayersState = mutableStateListOf<LayerUiState>()
-    private val selectedLayerState = mutableIntStateOf(0)
+    private val selectedLayerState = mutableIntStateOf(4)
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
     private val audioStatusState = mutableStateOf("Audio: iniciando")
     private val themeIdState = mutableStateOf(StageThemeId.NEON)
@@ -244,9 +244,9 @@ class MainActivity : ComponentActivity() {
                             if (learnIdx != null && learnIdx in 0..11) {
                                 layerMidiCc[learnIdx] = d1
                                 midiLearnLayerIndex = null
-                                prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
+                                prefs.edit().putInt(layerPrefsPrefix(learnIdx) + "_cc", d1).apply()
                                 val master = masterVolumeCache
-                                nativeSetLayerVolume(learnIdx, vol * master)
+                                nativeSetLayerVolume(learnIdx, vol * if (learnIdx >= 4) prefs.getFloat("module_master_vol", 0.9f) else master)
                                 mainHandler.post {
                                     if (learnIdx in layerCcState.indices) layerCcState[learnIdx] = d1
                                     updateLayer(learnIdx) { it.copy(volume = vol) }
@@ -257,14 +257,14 @@ class MainActivity : ComponentActivity() {
                                     if (d1 == layerMidiCc[i]) {
                                         matched = true
                                         val master = masterVolumeCache
-                                        nativeSetLayerVolume(i, vol * master)
+                                        nativeSetLayerVolume(i, vol * if (i >= 4) prefs.getFloat("module_master_vol", 0.9f) else master)
                                         mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
                                     }
                                 }
                                 if (!matched && d1 == 7) {
                                     val layer = selectedLayerState.intValue
                                     val master = masterVolumeCache
-                                    nativeSetLayerVolume(layer, vol * master)
+                                    nativeSetLayerVolume(layer, vol * if (layer >= 4) prefs.getFloat("module_master_vol", 0.9f) else master)
                                     mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
                                 } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
                                     if (midiLearnMasterActive) {
@@ -339,7 +339,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
         for (i in 0..11) {
-            val cc = prefs.getInt("l${i}_cc", 7 + i)
+            val cc = prefs.getInt(layerPrefsPrefix(i) + "_cc", 7 + i)
             layerMidiCc[i] = cc
             layerCcState[i] = cc
         }
@@ -697,7 +697,7 @@ class MainActivity : ComponentActivity() {
                             updateLayer(idx) { it.copy(enabled = enabled) }
                         },
                         onVolumeChange = { idx, vol ->
-                            nativeSetLayerVolume(idx, vol * masterVolumeCache)
+                            nativeSetLayerVolume(idx, vol * if (idx >= 4) prefs.getFloat("module_master_vol", 0.9f) else masterVolumeCache)
                             prefs.edit().putFloat(layerPrefsPrefix(idx) + "_vol", vol).apply()
                             updateLayer(idx) { it.copy(volume = vol) }
                         },
@@ -728,7 +728,7 @@ class MainActivity : ComponentActivity() {
                                 runCatching {
                                     nativeSetLayerMix(
                                         idx,
-                                        next.volume * masterVolumeCache,
+                                        next.volume * if (idx >= 4) prefs.getFloat("module_master_vol", 0.9f) else masterVolumeCache,
                                         next.reverb,
                                         next.chorus,
                                         0.15f
@@ -742,7 +742,7 @@ class MainActivity : ComponentActivity() {
                             libraryLayer = idx
                         },
                         onStepPreset = { idx, delta ->
-                            val current = layersState.getOrNull(idx) ?: return@StageScreen
+                            val current = getLayer(idx) ?: return@StageScreen
                             if (current.presetCount > 0) {
                                 val next = (current.presetIndex + delta + current.presetCount) % current.presetCount
                                 applyPresetToLayer(idx, next)
