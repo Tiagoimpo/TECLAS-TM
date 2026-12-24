@@ -1499,7 +1499,7 @@ private fun ModuleFaderPanel(
                 MiniBtn("PANIC", palette, true, onPanic)
             }
         }
-        Row(Modifier.fillMaxWidth().weight(0.62f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth().weight(0.72f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             layers.forEach { layer ->
                 val idx = layer.index
                 MixerChannelColumn(
@@ -1519,7 +1519,7 @@ private fun ModuleFaderPanel(
             palette = palette,
             onNoteOn = { note, _ -> onTestNote(note, true) },
             onNoteOff = { note -> onTestNote(note, false) },
-            modifier = Modifier.fillMaxWidth().weight(0.32f),
+            modifier = Modifier.fillMaxWidth().weight(0.24f),
             startMidiNote = keyboardPreset.startNote,
             whiteKeyCount = keyboardPreset.whiteKeys,
             splitEnabled = splitMode
