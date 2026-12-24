@@ -1385,6 +1385,7 @@ private fun StageScreen(
                 onSelectLayer = onSelectLayer, onToggleLayer = onToggleLayer, onVolumeChange = onVolumeChange,
                 onPickSf2 = onPickSf2, onStepPreset = onStepPreset, onLearnLayerCc = onLearnLayerCc,
                 onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic,
+                onOpenLibrary = onOpenLibrary, onOpenAudioMidi = onOpenAudioMidi,
                 keyboardPreset = keyboardPreset, splitMode = splitMode, onTestNote = onTestNote
             )
         } else {
@@ -1486,12 +1487,17 @@ private fun ModuleFaderPanel(
     onToggleLayer: (Int, Boolean) -> Unit, onVolumeChange: (Int, Float) -> Unit,
     onPickSf2: (Int) -> Unit, onStepPreset: (Int, Int) -> Unit, onLearnLayerCc: (Int) -> Unit,
     onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit,
+    onOpenLibrary: () -> Unit, onOpenAudioMidi: () -> Unit,
     keyboardPreset: KeyboardPreset, splitMode: Boolean, onTestNote: (Int, Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("8 PARTS INDEPENDENTES", color = palette.accent, fontWeight = FontWeight.ExtraBold)
-            MiniBtn("PANIC", palette, true, onPanic)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
+                MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
+                MiniBtn("PANIC", palette, true, onPanic)
+            }
         }
         Row(Modifier.fillMaxWidth().weight(0.62f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             layers.forEach { layer ->
