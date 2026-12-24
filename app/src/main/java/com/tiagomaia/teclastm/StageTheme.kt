@@ -1,4 +1,3 @@
-cd ~/TECLAS-TM && TARGET=$(grep -rl "object StageThemes" app/src/main/ 2>/dev/null | head -n 1); test -n "$TARGET" || TARGET="app/src/main/java/com/tiagomaia/teclastm/StageTheme.kt"; mkdir -p "$(dirname "$TARGET")" && cat << 'EOF' > "$TARGET"
 package com.tiagomaia.teclastm
 
 import androidx.compose.material3.ColorScheme
@@ -206,5 +205,3 @@ fun TeclasTmTheme(
         content = content
     )
 }
-EOF
-git add "$TARGET" && git commit -m "Fix package casing in StageTheme.kt" && git push
