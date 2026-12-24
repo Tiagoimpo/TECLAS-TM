@@ -2,7 +2,7 @@ name: Build TECLAS-TM APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/engine-v2-clean ]
   workflow_dispatch:
 
 permissions:
