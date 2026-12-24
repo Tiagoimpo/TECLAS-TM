@@ -164,9 +164,9 @@ class MainActivity : ComponentActivity() {
     private var midiLearnMasterActive: Boolean = false
     private var masterVolModeCurrent: String = "TOUCH"
     private var onMasterVolumeFromMidi: ((Float) -> Unit)? = null
-    private val layerMidiCc = IntArray(8) { i -> 7 + i }
+    private val layerMidiCc = IntArray(12) { i -> 7 + i }
     private var masterVolumeCache: Float = 0.9f
-    private val layerCcState = mutableStateListOf(7, 8, 9, 10, 11, 12, 13, 14)
+    private val layerCcState = mutableStateListOf(7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
     private var midiLearnLayerIndex: Int? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
     private var pendingPickLayer = 0
     private var activeDownloadReceiver: BroadcastReceiver? = null
     private val layersState = mutableStateListOf<LayerUiState>()
+    private val moduleLayersState = mutableStateListOf<LayerUiState>()
     private val selectedLayerState = mutableIntStateOf(0)
     private val midiStatusState = mutableStateOf("MIDI: aguardando USB/OTG")
     private val audioStatusState = mutableStateOf("Audio: iniciando")
@@ -361,7 +362,7 @@ class MainActivity : ComponentActivity() {
             outputDeviceName = prefs.getString("audio_output_device_name", "Padrão do sistema") ?: "Padrão do sistema"
         )
 
-        repeat(8) { idx ->
+        repeat(4) { idx ->
             val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
             val vol = prefs.getFloat("l${idx}_vol", 0.85f)
             val pan = prefs.getFloat("l${idx}_pan", 0.5f)
@@ -387,6 +388,23 @@ class MainActivity : ComponentActivity() {
                 )
             )
         }
+        repeat(8) { part ->
+            val index = part + 4
+            val enabled = prefs.getBoolean("module_${part}_enabled", part == 0)
+            val savedPath = prefs.getString("module_${part}_path", null)?.takeIf { File(it).exists() }
+            moduleLayersState.add(LayerUiState(
+                index = index, enabled = enabled,
+                volume = prefs.getFloat("module_${part}_vol", 0.85f),
+                pan = prefs.getFloat("module_${part}_pan", 0.5f),
+                cutoff = prefs.getFloat("module_${part}_cutoff", 0.85f),
+                resonance = prefs.getFloat("module_${part}_res", 0.15f),
+                reverb = prefs.getFloat("module_${part}_reverb", 0.25f),
+                chorus = prefs.getFloat("module_${part}_chorus", 0.15f),
+                presetIndex = prefs.getInt("module_${part}_preset", 0),
+                sf2Path = savedPath,
+                presetName = if (savedPath != null) "Carregando..." else "Sem SF2"
+            ))
+        }
         val savedTheme = prefs.getString("theme_id", StageThemeId.NEON.name)
         themeIdState.value = runCatching { StageThemeId.valueOf(savedTheme ?: "") }.getOrDefault(StageThemeId.NEON)
 
@@ -406,6 +424,15 @@ class MainActivity : ComponentActivity() {
                 loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
             }
         }
+        moduleLayersState.forEach { state ->
+            val moduleMaster = prefs.getFloat("module_master_vol", 0.9f)
+            runCatching {
+                nativeSetLayerEnabled(state.index, state.enabled)
+                nativeSetLayerVolume(state.index, state.volume * moduleMaster)
+                nativeSetLayerMix(state.index, state.volume * moduleMaster, state.reverb, state.chorus, 0.15f)
+            }
+            if (state.sf2Path != null && engineReady) loadSf2IntoLayer(state.index, state.sf2Path, state.presetIndex, persist = false)
+        }
         setupMidi()
 
         setContent {
@@ -416,6 +443,8 @@ class MainActivity : ComponentActivity() {
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
+            var moduleMasterVolume by remember { mutableStateOf(prefs.getFloat("module_master_vol", 0.9f).coerceIn(0f, 1f)) }
+            var activeMainTab by remember { mutableIntStateOf(0) }
             var masterVolume by remember {
                 val v = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
                 masterVolumeCache = v
@@ -577,7 +606,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     libraryLayer?.let { idx ->
-                        val targetLayer = layersState.getOrNull(idx)
+                        val targetLayer = getLayer(idx)
                         if (targetLayer != null) {
                             Sf2LibraryDialog(
                                 layerIndex = idx,
@@ -618,6 +647,22 @@ class MainActivity : ComponentActivity() {
                         midiStatus = midiStatusState.value,
                         selectedLayer = selectedLayerState.intValue,
                         layers = layersState,
+                        moduleLayers = moduleLayersState,
+                        activeMainTab = activeMainTab,
+                        onSelectMainTab = { tab ->
+                            activeMainTab = tab
+                            selectedLayerState.intValue = if (tab == 0) 4 else 0
+                            val activeGroup = if (tab == 0) moduleLayersState else layersState
+                            val inactiveGroup = if (tab == 0) layersState else moduleLayersState
+                            inactiveGroup.forEach { nativeSetLayerEnabled(it.index, false) }
+                            activeGroup.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                        },
+                        moduleMasterVolume = moduleMasterVolume,
+                        onModuleMasterVolumeChange = { vol ->
+                            moduleMasterVolume = vol
+                            prefs.edit().putFloat("module_master_vol", vol).apply()
+                            moduleLayersState.forEach { layer -> nativeSetLayerVolume(layer.index, layer.volume * vol) }
+                        },
                         layerCcs = layerCcState,
                         masterVolume = masterVolume,
                         onMasterVolumeChange = { vol ->
@@ -937,7 +982,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
-        if (layer !in layersState.indices || path.isBlank()) return
+        if (getLayer(layer) == null || path.isBlank()) return
         val file = File(path)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
             updateLayer(layer) { it.copy(presetName = "SF2 ausente", presetCount = 0) }
@@ -957,8 +1002,8 @@ class MainActivity : ComponentActivity() {
         }
         if (persist) {
             prefs.edit()
-                .putString("l${layer}_path", path)
-                .putInt("l${layer}_preset", safeIdx)
+                .putString(layerPrefsPrefix(layer) + "_path", path)
+                .putInt(layerPrefsPrefix(layer) + "_preset", safeIdx)
                 .apply()
         }
         updateLayer(layer) {
@@ -972,19 +1017,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
-        val current = layersState.getOrNull(layer) ?: return
+        val current = getLayer(layer) ?: return
         if (current.presetCount <= 0) return
         val safeIdx = presetIndex.coerceIn(0, current.presetCount - 1)
         nativeSetLayerPreset(layer, safeIdx)
         val name = nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" }
-        prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
+        prefs.edit().putInt(layerPrefsPrefix(layer) + "_preset", safeIdx).apply()
         updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
     }
 
+    private fun layerPrefsPrefix(index: Int): String = if (index < 4) "l$index" else "module_${index - 4}"
+
+    private fun getLayer(index: Int): LayerUiState? =
+        if (index in 0..3) layersState.getOrNull(index) else moduleLayersState.getOrNull(index - 4)
+
     private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
-        if (index in layersState.indices) {
-            layersState[index] = transform(layersState[index])
-        }
+        if (index in 0..3 && index in layersState.indices) layersState[index] = transform(layersState[index])
+        else if (index in 4..11 && index - 4 in moduleLayersState.indices) moduleLayersState[index - 4] = transform(moduleLayersState[index - 4])
     }
 
     private fun setupMidi() {
@@ -1287,7 +1336,12 @@ private fun StageScreen(
     midiStatus: String,
     selectedLayer: Int,
     layers: List<LayerUiState>,
-    layerCcs: List<Int> = listOf(7, 8, 9, 10),
+    layerCcs: List<Int> = (7..18).toList(),
+    moduleLayers: List<LayerUiState>,
+    activeMainTab: Int,
+    onSelectMainTab: (Int) -> Unit,
+    moduleMasterVolume: Float,
+    onModuleMasterVolumeChange: (Float) -> Unit,
     masterVolume: Float,
     onMasterVolumeChange: (Float) -> Unit,
     keyboardPreset: KeyboardPreset,
@@ -1308,7 +1362,7 @@ private fun StageScreen(
     onPanic: () -> Unit,
     onTestNote: (Int, Boolean) -> Unit
 ) {
-    val activeLayer = layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+    val activeLayer = if (activeMainTab == 0) moduleLayers.getOrNull(selectedLayer - 4) ?: moduleLayers.firstOrNull() else layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
 
     Column(
         modifier = Modifier
@@ -1320,6 +1374,19 @@ private fun StageScreen(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniBtn("MÓDULO E FADER", palette, activeMainTab == 0) { onSelectMainTab(0) }
+            MiniBtn("TECLADO", palette, activeMainTab == 1) { onSelectMainTab(1) }
+        }
+        if (activeMainTab == 0) {
+            ModuleFaderPanel(
+                layers = moduleLayers, selectedLayer = selectedLayer, masterVolume = moduleMasterVolume,
+                palette = palette, visorStyle = visorStyle, layerCcs = layerCcs,
+                onSelectLayer = onSelectLayer, onToggleLayer = onToggleLayer, onVolumeChange = onVolumeChange,
+                onPickSf2 = onPickSf2, onStepPreset = onStepPreset, onLearnLayerCc = onLearnLayerCc,
+                onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic
+            )
+        } else {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1357,7 +1424,7 @@ private fun StageScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            layers.take(8).forEachIndexed { idx, layer ->
+            layers.take(4).forEachIndexed { idx, layer ->
                 MixerChannelColumn(
                     layer = layer,
                     ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
@@ -1407,6 +1474,39 @@ private fun StageScreen(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1
         )
+        }
+    }
+}
+
+@Composable
+private fun ModuleFaderPanel(
+    layers: List<LayerUiState>, selectedLayer: Int, masterVolume: Float, palette: StagePalette,
+    visorStyle: VisorStyle, layerCcs: List<Int>, onSelectLayer: (Int) -> Unit,
+    onToggleLayer: (Int, Boolean) -> Unit, onVolumeChange: (Int, Float) -> Unit,
+    onPickSf2: (Int) -> Unit, onStepPreset: (Int, Int) -> Unit, onLearnLayerCc: (Int) -> Unit,
+    onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("8 PARTS INDEPENDENTES", color = palette.accent, fontWeight = FontWeight.ExtraBold)
+            MiniBtn("PANIC", palette, true, onPanic)
+        }
+        Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            layers.forEach { layer ->
+                val idx = layer.index
+                MixerChannelColumn(
+                    layer = layer, ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
+                    isSelected = idx == selectedLayer, palette = palette,
+                    modifier = Modifier.width(104.dp).fillMaxHeight(),
+                    onSelect = { onSelectLayer(idx) }, onToggle = { onToggleLayer(idx, !layer.enabled) },
+                    onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
+                    visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
+                    onLearnCc = { onLearnLayerCc(idx) }
+                )
+            }
+            MasterFaderColumn(value = masterVolume, palette = palette, modifier = Modifier.width(76.dp).fillMaxHeight(), onValueChange = onMasterVolumeChange)
+        }
+        Text("Cada PART possui timbre, volume, mute e biblioteca SF2 próprios.", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
     }
 }
 
