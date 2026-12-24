@@ -32,7 +32,7 @@ bool FluidLiteBridge::loadSoundFont(const char* path) {
     if (!synth_ || !path || path[0] == '\0') return false;
     auto* synth = static_cast<fluid_synth_t*>(synth_);
     const int id = fluid_synth_sfload(synth, path, 1);
-    if (id == FLUID_FAILED) return false;
+    if (id < 0) return false;
     sfId_ = id;
     return true;
 }
