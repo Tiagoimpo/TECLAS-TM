@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
                             runCatching { nativePushMidi(status, d1, d2) }
                             val vol = (d2 / 127f).coerceIn(0f, 1f)
                             val learnIdx = midiLearnLayerIndex
-                            if (learnIdx != null && learnIdx in 0..7) {
+                            if (learnIdx != null && learnIdx in 0..11) {
                                 layerMidiCc[learnIdx] = d1
                                 midiLearnLayerIndex = null
                                 prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else {
                                 var matched = false
-                                for (i in 0..7) {
+                                for (i in 0..11) {
                                     if (d1 == layerMidiCc[i]) {
                                         matched = true
                                         val master = masterVolumeCache
@@ -338,7 +338,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         masterMidiCcLearned = prefs.getInt("master_midi_cc", 7)
-        for (i in 0..7) {
+        for (i in 0..11) {
             val cc = prefs.getInt("l${i}_cc", 7 + i)
             layerMidiCc[i] = cc
             layerCcState[i] = cc
@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity() {
         audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
             runCatching {
-                nativeSetLayerEnabled(state.index, state.enabled)
+                nativeSetLayerEnabled(state.index, false)
                 nativeSetLayerVolume(state.index, state.volume * masterVolumeCache)
                 nativeSetLayerMix(state.index, state.volume * masterVolumeCache, state.reverb, state.chorus, 0.15f)
             }
@@ -462,7 +462,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                for (i in 0..7) {
+                for (i in 0..11) {
                     val cc = prefs.getInt("l${i}_cc", 7 + i)
                     layerMidiCc[i] = cc
                     layerCcState[i] = cc
@@ -693,35 +693,35 @@ class MainActivity : ComponentActivity() {
                         onSelectLayer = { selectedLayerState.intValue = it },
                         onToggleLayer = { idx, enabled ->
                             nativeSetLayerEnabled(idx, enabled)
-                            prefs.edit().putBoolean("l${idx}_enabled", enabled).apply()
+                            prefs.edit().putBoolean(layerPrefsPrefix(idx) + "_enabled", enabled).apply()
                             updateLayer(idx) { it.copy(enabled = enabled) }
                         },
                         onVolumeChange = { idx, vol ->
                             nativeSetLayerVolume(idx, vol * masterVolumeCache)
-                            prefs.edit().putFloat("l${idx}_vol", vol).apply()
+                            prefs.edit().putFloat(layerPrefsPrefix(idx) + "_vol", vol).apply()
                             updateLayer(idx) { it.copy(volume = vol) }
                         },
                         onUpdateKnob = { idx, kind, value ->
                             updateLayer(idx) { layer ->
                                 val next = when (kind) {
                                     "pan" -> {
-                                        prefs.edit().putFloat("l${idx}_pan", value).apply()
+                                        prefs.edit().putFloat(layerPrefsPrefix(idx) + "_pan", value).apply()
                                         layer.copy(pan = value)
                                     }
                                     "cutoff" -> {
-                                        prefs.edit().putFloat("l${idx}_cutoff", value).apply()
+                                        prefs.edit().putFloat(layerPrefsPrefix(idx) + "_cutoff", value).apply()
                                         layer.copy(cutoff = value)
                                     }
                                     "res" -> {
-                                        prefs.edit().putFloat("l${idx}_res", value).apply()
+                                        prefs.edit().putFloat(layerPrefsPrefix(idx) + "_res", value).apply()
                                         layer.copy(resonance = value)
                                     }
                                     "reverb" -> {
-                                        prefs.edit().putFloat("l${idx}_reverb", value).apply()
+                                        prefs.edit().putFloat(layerPrefsPrefix(idx) + "_reverb", value).apply()
                                         layer.copy(reverb = value)
                                     }
                                     else -> {
-                                        prefs.edit().putFloat("l${idx}_chorus", value).apply()
+                                        prefs.edit().putFloat(layerPrefsPrefix(idx) + "_chorus", value).apply()
                                         layer.copy(chorus = value)
                                     }
                                 }
