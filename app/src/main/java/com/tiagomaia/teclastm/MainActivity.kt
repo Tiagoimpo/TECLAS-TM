@@ -164,9 +164,9 @@ class MainActivity : ComponentActivity() {
     private var midiLearnMasterActive: Boolean = false
     private var masterVolModeCurrent: String = "TOUCH"
     private var onMasterVolumeFromMidi: ((Float) -> Unit)? = null
-    private val layerMidiCc = IntArray(4) { i -> 7 + i }
+    private val layerMidiCc = IntArray(8) { i -> 7 + i }
     private var masterVolumeCache: Float = 0.9f
-    private val layerCcState = mutableStateListOf(7, 8, 9, 10)
+    private val layerCcState = mutableStateListOf(7, 8, 9, 10, 11, 12, 13, 14)
     private var midiLearnLayerIndex: Int? = null
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
                             runCatching { nativePushMidi(status, d1, d2) }
                             val vol = (d2 / 127f).coerceIn(0f, 1f)
                             val learnIdx = midiLearnLayerIndex
-                            if (learnIdx != null && learnIdx in 0..3) {
+                            if (learnIdx != null && learnIdx in 0..7) {
                                 layerMidiCc[learnIdx] = d1
                                 midiLearnLayerIndex = null
                                 prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else {
                                 var matched = false
-                                for (i in 0..3) {
+                                for (i in 0..7) {
                                     if (d1 == layerMidiCc[i]) {
                                         matched = true
                                         val master = masterVolumeCache
@@ -387,7 +387,7 @@ class MainActivity : ComponentActivity() {
             outputDeviceName = prefs.getString("audio_output_device_name", "Padrão do sistema") ?: "Padrão do sistema"
         )
 
-        repeat(4) { idx ->
+        repeat(8) { idx ->
             val enabled = prefs.getBoolean("l${idx}_enabled", idx < 2)
             val vol = prefs.getFloat("l${idx}_vol", 0.85f)
             val pan = prefs.getFloat("l${idx}_pan", 0.5f)
@@ -1386,7 +1386,7 @@ private fun StageScreen(
                 .weight(if (showKnobsRack) 0.54f else 0.60f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            layers.take(4).forEachIndexed { idx, layer ->
+            layers.take(8).forEachIndexed { idx, layer ->
                 MixerChannelColumn(
                     layer = layer,
                     ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
