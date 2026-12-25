@@ -188,6 +188,13 @@ class MainActivity : ComponentActivity() {
     private val midiHeldNotesLock = Any()
     private val midiHeldNotes = HashMap<Int, java.util.ArrayDeque<Int>>()
 
+    // MIDI input is a byte stream: messages may be split across callbacks or
+    // use Running Status. Keep parser state between onSend calls.
+    private val midiParserLock = Any()
+    private var midiRunningStatus = 0
+    private var midiPendingStatus = 0
+    private var midiPendingData1 = -1
+
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
         val v = (rawVel.coerceIn(1, 127) / 127.0)
         val curved = when (curve) {
@@ -206,41 +213,64 @@ class MainActivity : ComponentActivity() {
 
     private val midiReceiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-            if (count <= 0) return
-            val status = msg[offset].toInt() and 0xFF
-            val cmd = status and 0xF0
-            val channel = (status and 0x0F) + 1
-            val cfg = audioMidiConfigState.value
-            if (cfg.midiChannelFilter in 1..16 && channel != cfg.midiChannelFilter) return
+            if (count <= 0 || offset < 0 || offset >= msg.size) return
+            val end = (offset + count).coerceAtMost(msg.size)
+            synchronized(midiParserLock) {
+                for (index in offset until end) {
+                    val value = msg[index].toInt() and 0xFF
 
-            val d1 = if (offset + 1 < offset + count) (msg[offset + 1].toInt() and 0x7F) else 0
-            val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
-            when (cmd) {
-                0x90 -> {
-                    val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
-                    val note = if (vel == 0) {
-                        synchronized(midiHeldNotesLock) {
-                            val key = (channel shl 8) or d1
-                            val held = midiHeldNotes[key]
-                            val mapped = if (held != null && held.isNotEmpty()) held.removeFirst()
-                                else (d1 + cfg.transposeSemitones).coerceIn(0, 127)
-                            if (held != null && held.isEmpty()) midiHeldNotes.remove(key)
-                            mapped
+                    // Real-time bytes may appear between any MIDI data bytes.
+                    if (value >= 0xF8) continue
+
+                    if ((value and 0x80) != 0) {
+                        if (value in 0x80..0xEF) {
+                            midiRunningStatus = value
+                            midiPendingStatus = value
+                            midiPendingData1 = -1
+                        } else {
+                            // System Common and SysEx cancel channel Running Status.
+                            midiRunningStatus = 0
+                            midiPendingStatus = 0
+                            midiPendingData1 = -1
+                        }
+                        continue
+                    }
+
+                    if (midiPendingStatus == 0) {
+                        if (midiRunningStatus == 0) continue
+                        midiPendingStatus = midiRunningStatus
+                    }
+
+                    val command = midiPendingStatus and 0xF0
+                    val oneDataByte = command == 0xC0 || command == 0xD0
+                    if (midiPendingData1 < 0) {
+                        midiPendingData1 = value and 0x7F
+                        if (oneDataByte) {
+                            handleMidiMessage(midiPendingStatus, midiPendingData1, 0)
+                            midiPendingData1 = -1
+                            midiPendingStatus = midiRunningStatus
                         }
                     } else {
-                        val mapped = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
-                        synchronized(midiHeldNotesLock) {
-                            val key = (channel shl 8) or d1
-                            midiHeldNotes.getOrPut(key) { java.util.ArrayDeque() }.addLast(mapped)
-                        }
-                        mapped
+                        handleMidiMessage(midiPendingStatus, midiPendingData1, value and 0x7F)
+                        midiPendingData1 = -1
+                        midiPendingStatus = midiRunningStatus
                     }
-                    // The native MIDI queue owns MIDI note dispatch. Calling
-                    // nativeNoteOn/Off here as well would trigger each note twice.
-                    runCatching { nativePushMidi(status, note, vel) }
                 }
-                0x80 -> {
-                    val note = synchronized(midiHeldNotesLock) {
+            }
+        }
+    }
+
+    private fun handleMidiMessage(status: Int, d1: Int, d2: Int) {
+        val cmd = status and 0xF0
+        val channel = (status and 0x0F) + 1
+        val cfg = audioMidiConfigState.value
+        if (cfg.midiChannelFilter in 1..16 && channel != cfg.midiChannelFilter) return
+
+        when (cmd) {
+            0x90 -> {
+                val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
+                val note = if (vel == 0) {
+                    synchronized(midiHeldNotesLock) {
                         val key = (channel shl 8) or d1
                         val held = midiHeldNotes[key]
                         val mapped = if (held != null && held.isNotEmpty()) held.removeFirst()
@@ -248,68 +278,85 @@ class MainActivity : ComponentActivity() {
                         if (held != null && held.isEmpty()) midiHeldNotes.remove(key)
                         mapped
                     }
-                    runCatching { nativePushMidi(status, note, 0) }
+                } else {
+                    val mapped = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    synchronized(midiHeldNotesLock) {
+                        val key = (channel shl 8) or d1
+                        midiHeldNotes.getOrPut(key) { java.util.ArrayDeque() }.addLast(mapped)
+                    }
+                    mapped
                 }
-                0xE0 -> {
-                    runCatching { nativePushMidi(status, d1, d2) }
+                runCatching { nativePushMidi(status, note, vel) }
+            }
+            0x80 -> {
+                val note = synchronized(midiHeldNotesLock) {
+                    val key = (channel shl 8) or d1
+                    val held = midiHeldNotes[key]
+                    val mapped = if (held != null && held.isNotEmpty()) held.removeFirst()
+                        else (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    if (held != null && held.isEmpty()) midiHeldNotes.remove(key)
+                    mapped
                 }
-                0xB0 -> {
-                    when (d1) {
-                        64 -> {
-                            runCatching { nativePushMidi(status, d1, d2) }
-                        }
-                        120, 123 -> {
-                            runCatching { nativePushMidi(status, d1, 0) }
-                            synchronized(midiHeldNotesLock) { midiHeldNotes.clear() }
-                        }
-                        else -> {
-                            runCatching { nativePushMidi(status, d1, d2) }
-                            val vol = (d2 / 127f).coerceIn(0f, 1f)
-                            val learnIdx = midiLearnLayerIndex
-                            if (learnIdx != null && learnIdx in 0..7) {
-                                layerMidiCc[learnIdx] = d1
-                                midiLearnLayerIndex = null
-                                prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
-                                val master = masterVolumeCache
-                                nativeSetLayerVolume(learnIdx, vol * master)
-                                mainHandler.post {
-                                    if (learnIdx in layerCcState.indices) layerCcState[learnIdx] = d1
-                                    updateLayer(learnIdx) { it.copy(volume = vol) }
-                                }
-                            } else {
-                                var matched = false
-                                for (i in 0..7) {
-                                    if (d1 == layerMidiCc[i]) {
-                                        matched = true
-                                        val master = masterVolumeCache
-                                        nativeSetLayerVolume(i, vol * master)
-                                        mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
-                                    }
-                                }
-                                if (!matched && d1 == 7) {
-                                    val layer = selectedLayerState.intValue
+                runCatching { nativePushMidi(status, note, 0) }
+            }
+            0xE0 -> runCatching { nativePushMidi(status, d1, d2) }
+            0xB0 -> {
+                when (d1) {
+                    64 -> runCatching { nativePushMidi(status, d1, d2) }
+                    120, 123 -> {
+                        runCatching { nativePushMidi(status, d1, 0) }
+                        synchronized(midiHeldNotesLock) { midiHeldNotes.clear() }
+                    }
+                    else -> {
+                        runCatching { nativePushMidi(status, d1, d2) }
+                        val vol = (d2 / 127f).coerceIn(0f, 1f)
+                        val learnIdx = midiLearnLayerIndex
+                        if (learnIdx != null && learnIdx in 0..7) {
+                            layerMidiCc[learnIdx] = d1
+                            midiLearnLayerIndex = null
+                            prefs.edit().putInt("l${learnIdx}_cc", d1).apply()
+                            val master = masterVolumeCache
+                            nativeSetLayerVolume(learnIdx, vol * master)
+                            mainHandler.post {
+                                if (learnIdx in layerCcState.indices) layerCcState[learnIdx] = d1
+                                updateLayer(learnIdx) { it.copy(volume = vol) }
+                            }
+                        } else {
+                            var matched = false
+                            for (i in 0..7) {
+                                if (d1 == layerMidiCc[i]) {
+                                    matched = true
                                     val master = masterVolumeCache
-                                    nativeSetLayerVolume(layer, vol * master)
-                                    mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
-                                } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
-                                    if (midiLearnMasterActive) {
-                                        masterMidiCcLearned = d1
-                                        midiLearnMasterActive = false
-                                        prefs.edit().putInt("master_midi_cc", d1).apply()
-                                    }
-                                    if (masterVolModeCurrent == "MIDI") {
-                                        mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
-                                    }
+                                    nativeSetLayerVolume(i, vol * master)
+                                    mainHandler.post { updateLayer(i) { it.copy(volume = vol) } }
+                                }
+                            }
+                            if (!matched && d1 == 7) {
+                                val layer = selectedLayerState.intValue
+                                val master = masterVolumeCache
+                                nativeSetLayerVolume(layer, vol * master)
+                                mainHandler.post { updateLayer(layer) { it.copy(volume = vol) } }
+                            } else if (!matched && (midiLearnMasterActive || d1 == masterMidiCcLearned)) {
+                                if (midiLearnMasterActive) {
+                                    masterMidiCcLearned = d1
+                                    midiLearnMasterActive = false
+                                    prefs.edit().putInt("master_midi_cc", d1).apply()
+                                }
+                                if (masterVolModeCurrent == "MIDI") {
+                                    mainHandler.post { onMasterVolumeFromMidi?.invoke(vol) }
                                 }
                             }
                         }
                     }
                 }
-                0xC0 -> {
-                    val layer = selectedLayerState.intValue
-                    mainHandler.post { applyPresetToLayer(layer, d1) }
-                }
             }
+            0xC0 -> {
+                val layer = selectedLayerState.intValue
+                mainHandler.post { applyPresetToLayer(layer, d1) }
+            }
+            // Polyphonic and channel aftertouch are parsed without corrupting
+            // the byte stream. Native pressure handling is added separately.
+            0xA0, 0xD0 -> Unit
         }
     }
 
