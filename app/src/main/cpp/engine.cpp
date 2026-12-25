@@ -263,6 +263,13 @@ public:
     void noteOn(int note, int velocity) {
         int velInt = std::clamp(velocity, 1, 127);
         float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
+#if !defined(USE_FLUIDSYNTH)
+        // When the FluidLite bridge is active, layer 0 is rendered from that
+        // synth instead of TinySoundFont. Route note-on to the same synth.
+        if (auto* bridge = teclastm::v2::getActiveBridge()) {
+            bridge->noteOn(0, note, velInt);
+        }
+#endif
         for (int i = 0; i < MAX_LAYERS; ++i) {
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
@@ -280,8 +287,13 @@ public:
     }
 
     void noteOff(int note) {
+#if !defined(USE_FLUIDSYNTH)
+        // The bridge is rendered once for layer 0; send note-off once as well.
+        if (auto* bridge = teclastm::v2::getActiveBridge()) {
+            bridge->noteOff(0, note);
+        }
+#endif
         for (int i = 0; i < MAX_LAYERS; ++i) {
-        if (auto* b = teclastm::v2::getActiveBridge()) { b->noteOff(0, note); }
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
