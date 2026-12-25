@@ -181,6 +181,11 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
     }
 
+    // Preserve the exact transposed key used at note-on. If the transpose
+    // setting changes while a key is held, note-off must still release that key.
+    private val midiHeldNotesLock = Any()
+    private val midiHeldNotes = HashMap<Int, java.util.ArrayDeque<Int>>()
+
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
         val v = (rawVel.coerceIn(1, 127) / 127.0)
         val curved = when (curve) {
@@ -210,15 +215,38 @@ class MainActivity : ComponentActivity() {
             val d2 = if (offset + 2 < offset + count) (msg[offset + 2].toInt() and 0x7F) else 0
             when (cmd) {
                 0x90 -> {
-                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
+                    val note = if (vel == 0) {
+                        synchronized(midiHeldNotesLock) {
+                            val key = (channel shl 8) or d1
+                            val held = midiHeldNotes[key]
+                            val mapped = if (held != null && held.isNotEmpty()) held.removeFirst()
+                                else (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                            if (held != null && held.isEmpty()) midiHeldNotes.remove(key)
+                            mapped
+                        }
+                    } else {
+                        val mapped = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                        synchronized(midiHeldNotesLock) {
+                            val key = (channel shl 8) or d1
+                            midiHeldNotes.getOrPut(key) { java.util.ArrayDeque() }.addLast(mapped)
+                        }
+                        mapped
+                    }
+                    // The native MIDI queue owns MIDI note dispatch. Calling
+                    // nativeNoteOn/Off here as well would trigger each note twice.
                     runCatching { nativePushMidi(status, note, vel) }
-                    if (vel == 0) nativeNoteOff(note) else nativeNoteOn(note, vel)
                 }
                 0x80 -> {
-                    val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                    val note = synchronized(midiHeldNotesLock) {
+                        val key = (channel shl 8) or d1
+                        val held = midiHeldNotes[key]
+                        val mapped = if (held != null && held.isNotEmpty()) held.removeFirst()
+                            else (d1 + cfg.transposeSemitones).coerceIn(0, 127)
+                        if (held != null && held.isEmpty()) midiHeldNotes.remove(key)
+                        mapped
+                    }
                     runCatching { nativePushMidi(status, note, 0) }
-                    nativeNoteOff(note)
                 }
                 0xE0 -> {
                     runCatching { nativePushMidi(status, d1, d2) }
@@ -227,12 +255,10 @@ class MainActivity : ComponentActivity() {
                     when (d1) {
                         64 -> {
                             runCatching { nativePushMidi(status, d1, d2) }
-                            nativeSetSustain(d2 >= 64)
                         }
                         120, 123 -> {
                             runCatching { nativePushMidi(status, d1, 0) }
-                            nativeSetSustain(false)
-                            nativeAllNotesOff()
+                            synchronized(midiHeldNotesLock) { midiHeldNotes.clear() }
                         }
                         else -> {
                             runCatching { nativePushMidi(status, d1, d2) }
