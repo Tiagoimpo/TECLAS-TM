@@ -184,6 +184,8 @@ if(FLUIDLITE_BUILD_STATIC)
     set_target_properties(${PROJECT_NAME}-static PROPERTIES C_STANDARD 90)
     set_target_properties(${PROJECT_NAME}-static PROPERTIES C_EXTENSIONS TRUE)
     target_compile_definitions(${PROJECT_NAME}-static PUBLIC FLUIDLITE_STATIC)
+    # Keep the micro version available even when a stale vendored version.h is selected.
+    target_compile_definitions(${PROJECT_NAME}-static PRIVATE FLUIDLITE_VERSION_MICRO=${PROJECT_VERSION_PATCH})
     target_link_libraries(${PROJECT_NAME}-static PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}-options>)
     target_link_libraries(${PROJECT_NAME}-static PUBLIC ${ADDITIONAL_LIBS})
     if(MSVC OR (WATCOM AND (WIN32 OR OS2)))
