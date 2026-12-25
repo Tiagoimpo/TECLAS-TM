@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <oboe/Oboe.h>
 #include <atomic>
+#include <array>
 #include <mutex>
 #include <vector>
 #include <algorithm>
@@ -405,8 +406,11 @@ public:
 
         drainMidiQueue();
 
-        if (scratch_.size() < static_cast<size_t>(totalSamples)) {
-            scratch_.resize(totalSamples);
+        // The real-time callback must never grow a container or allocate memory.
+        // 8192 interleaved samples cover up to 4096 stereo frames; oversized
+        // callbacks are rendered as silence rather than risking a heap allocation.
+        if (totalSamples < 0 || static_cast<size_t>(totalSamples) > scratch_.size()) {
+            return oboe::DataCallbackResult::Continue;
         }
 
         for (int i = 0; i < MAX_LAYERS; ++i) {
@@ -723,7 +727,7 @@ private:
     std::atomic<int> crossfadeSamples_{256};
 
     LayerSlot layers_[MAX_LAYERS];
-    std::vector<float> scratch_;
+    std::array<float, 8192> scratch_{};
 
     float limiterGain_ = 1.0f;
     std::atomic<float> eqLowDb_{0.0f};
