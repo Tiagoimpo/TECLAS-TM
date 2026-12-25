@@ -245,6 +245,22 @@ public:
     void setLayerEnabled(int layer, bool enabled) {
         if (layer < 0 || layer >= MAX_LAYERS) return;
         layers_[layer].enabled.store(enabled, std::memory_order_relaxed);
+        if (!enabled) {
+            // Release voices before the layer becomes silent so re-enabling it
+            // cannot expose notes that were left sounding while disabled.
+            std::lock_guard<std::mutex> lock(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+            if (layers_[layer].synth) {
+                fluid_synth_all_sounds_off(layers_[layer].synth, -1);
+                fluid_synth_cc(layers_[layer].synth, 0, 64, 0);
+            }
+#else
+            if (layers_[layer].font) {
+                tsf_note_off_all(layers_[layer].font);
+            }
+#endif
+            layers_[layer].sustain.store(false, std::memory_order_relaxed);
+        }
         setPolyphonyLimit(maxVoices_.load(std::memory_order_relaxed));
     }
 
