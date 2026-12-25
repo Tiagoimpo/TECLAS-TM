@@ -2065,8 +2065,8 @@ fun TeclasKnobControl(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestValue by rememberUpdatedState(value.coerceIn(0f, 1f))
-    val latestChange by rememberUpdatedState(onValueChange)
+    val latestValue = rememberUpdatedState(value.coerceIn(0f, 1f))
+    val latestChange = rememberUpdatedState(onValueChange)
     val sweep = 270f
     val startAngle = 135f
 
