@@ -1379,9 +1379,23 @@ private fun StageScreen(
     onStepPreset: (Int, Int) -> Unit,
     onLearnLayerCc: (Int) -> Unit = {},
     onPanic: () -> Unit,
-    onTestNote: (Int, Boolean) -> Unit
+    onTestNote: (Int, Boolean) -> Unit,
+    arrangerState: ArrangerUiState,
+    onArrangerStyleChange: (ArrangerStyle) -> Unit,
+    onArrangerTempoChange: (Int) -> Unit,
+    onArrangerStart: (Boolean) -> Unit,
+    onArrangerStop: () -> Unit,
+    onArrangerFill: () -> Unit,
+    onArrangerVariation: () -> Unit,
+    onArrangerEnding: () -> Unit,
+    onArrangerDrumPartChange: (Int) -> Unit,
+    onArrangerBassPartChange: (Int) -> Unit,
+    onArrangerDrumLevelChange: (Float) -> Unit,
+    onArrangerBassLevelChange: (Float) -> Unit,
+    onPickArrangerDrumSound: () -> Unit,
+    onPickArrangerBassSound: () -> Unit
 ) {
-    val activeLayer = if (activeMainTab == 0) moduleLayers.getOrNull(selectedLayer - 4) ?: moduleLayers.firstOrNull() else layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+    val activeLayer = if (activeMainTab == 0 || activeMainTab == 2) moduleLayers.getOrNull(selectedLayer - 4) ?: moduleLayers.firstOrNull() else layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
 
     Column(
         modifier = Modifier
@@ -1396,6 +1410,7 @@ private fun StageScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniBtn("MÓDULO E FADER", palette, activeMainTab == 0) { onSelectMainTab(0) }
             MiniBtn("TECLADO", palette, activeMainTab == 1) { onSelectMainTab(1) }
+            MiniBtn("ARRANJADOR", palette, activeMainTab == 2) { onSelectMainTab(2) }
         }
         if (activeMainTab == 0) {
             ModuleFaderPanel(
@@ -1409,7 +1424,7 @@ private fun StageScreen(
                 secondKeyboardVisible = secondKeyboardVisible, onToggleSecondKeyboard = onToggleSecondKeyboard,
                 moduleOctave = moduleOctave, onChangeModuleOctave = onChangeModuleOctave, onTestNote = onTestNote
             )
-        } else {
+        } else if (activeMainTab == 1) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1497,6 +1512,25 @@ private fun StageScreen(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1
         )
+        } else {
+            ArrangerPanel(
+                palette = palette,
+                state = arrangerState,
+                moduleLayers = moduleLayers,
+                onStyleChange = onArrangerStyleChange,
+                onTempoChange = onArrangerTempoChange,
+                onStart = onArrangerStart,
+                onStop = onArrangerStop,
+                onFill = onArrangerFill,
+                onVariation = onArrangerVariation,
+                onEnding = onArrangerEnding,
+                onDrumPartChange = onArrangerDrumPartChange,
+                onBassPartChange = onArrangerBassPartChange,
+                onDrumLevelChange = onArrangerDrumLevelChange,
+                onBassLevelChange = onArrangerBassLevelChange,
+                onPickDrumSound = onPickArrangerDrumSound,
+                onPickBassSound = onPickArrangerBassSound
+            )
         }
     }
 }
