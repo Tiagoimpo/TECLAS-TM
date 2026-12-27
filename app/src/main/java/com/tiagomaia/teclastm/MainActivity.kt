@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
     private var pendingPickLayer = 0
     private val libraryImportingState = mutableStateOf(false)
     private val libraryImportStatusState = mutableStateOf("")
+    private val libraryRefreshSignalState = mutableIntStateOf(0)
     private var activeDownloadReceiver: BroadcastReceiver? = null
     private val layersState = mutableStateListOf<LayerUiState>()
     private val selectedLayerState = mutableIntStateOf(0)
@@ -442,7 +443,7 @@ class MainActivity : ComponentActivity() {
                     mainHandler.post { libraryImportStatusState.value = "Lendo pasta... $count arquivo(s) compatível(is) encontrado(s)" }
                 }
                 withContext(Dispatchers.Main) {
-                    refreshLibrary()
+                    libraryRefreshSignalState.intValue++
                     libraryImportStatusState.value = if (result > 0) "$result timbre(s) importado(s)" else "Nenhum arquivo SF2/WAV encontrado na pasta"
                     libraryImportingState.value = false
                 }
@@ -480,7 +481,7 @@ class MainActivity : ComponentActivity() {
                 val entry = SoundFontLibrary(this@MainActivity).importFromUri(uri)
                     ?: throw IllegalArgumentException("O arquivo não é um SF2 válido ou WAV legível.")
                 withContext(Dispatchers.Main) {
-                    refreshLibrary()
+                    libraryRefreshSignalState.intValue++
                     if (entry.filePath.endsWith(".sf2", ignoreCase = true)) {
                         loadSf2IntoLayer(layer, entry.filePath, 0)
                     } else {
@@ -670,8 +671,12 @@ class MainActivity : ComponentActivity() {
             }
 
             fun refreshLibrary() {
-                scope.launch {
-                    libraryItems = runCatching { sfLibrary.listAll() }.getOrDefault(emptyList())
+                libraryRefreshSignalState.intValue++
+            }
+
+            LaunchedEffect(libraryRefreshSignalState.intValue) {
+                libraryItems = withContext(Dispatchers.IO) {
+                    runCatching { sfLibrary.listAll() }.getOrDefault(emptyList())
                 }
             }
 
