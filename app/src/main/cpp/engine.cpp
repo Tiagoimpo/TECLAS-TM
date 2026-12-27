@@ -280,13 +280,13 @@ public:
         int velInt = std::clamp(velocity, 1, 127);
         float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
 #if !defined(USE_FLUIDSYNTH)
-        // When the FluidLite bridge is active, layer 0 is rendered from that
-        // synth instead of TinySoundFont. Route note-on to the same synth.
-        if (auto* bridge = teclastm::v2::getActiveBridge()) {
-            bridge->noteOn(0, note, velInt);
-        }
-#endif
+        auto* activeBridge = teclastm::v2::getActiveBridge();
+        if (activeBridge) activeBridge->noteOn(0, note, velInt);
         for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (activeBridge && i == 0) continue;
+#else
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+#endif
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -304,12 +304,13 @@ public:
 
     void noteOff(int note) {
 #if !defined(USE_FLUIDSYNTH)
-        // The bridge is rendered once for layer 0; send note-off once as well.
-        if (auto* bridge = teclastm::v2::getActiveBridge()) {
-            bridge->noteOff(0, note);
-        }
-#endif
+        auto* activeBridge = teclastm::v2::getActiveBridge();
+        if (activeBridge) activeBridge->noteOff(0, note);
         for (int i = 0; i < MAX_LAYERS; ++i) {
+            if (activeBridge && i == 0) continue;
+#else
+        for (int i = 0; i < MAX_LAYERS; ++i) {
+#endif
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -353,6 +354,9 @@ public:
     }
 
     void allNotesOff() {
+#if !defined(USE_FLUIDSYNTH)
+        if (auto* bridge = teclastm::v2::getActiveBridge()) bridge->allNotesOff();
+#endif
         for (int i = 0; i < MAX_LAYERS; ++i) {
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -454,12 +458,13 @@ public:
             if (!layers_[i].synth) continue;
             fluid_synth_write_float(layers_[i].synth, numFrames, scratch_.data(), 0, 2, scratch_.data(), 1, 2);
 #else
-            if (!layers_[i].font) continue;
-            if (i == 0 && teclastm::v2::getActiveBridge()) {
-                    teclastm::v2::getActiveBridge()->renderFloatStereo(scratch_.data(), numFrames);
-                } else {
-                    tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
-                }
+            auto* activeBridge = (i == 0) ? teclastm::v2::getActiveBridge() : nullptr;
+            if (activeBridge) {
+                activeBridge->renderFloatStereo(scratch_.data(), numFrames);
+            } else {
+                if (!layers_[i].font) continue;
+                tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
+            }
 #endif
 
             for (int s = 0; s < totalSamples; ++s) {
