@@ -315,6 +315,49 @@ public:
         }
     }
 
+    // Aciona uma PART específica sem disparar as demais camadas do teclado.
+    // Usado pelo arranjador para separar bateria, baixo e futuros instrumentos.
+    void noteOnLayer(int layer, int note, int velocity) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        if (!layers_[layer].enabled.load(std::memory_order_relaxed)) return;
+        const int safeNote = std::clamp(note, 0, 127);
+        const int safeVelocity = std::clamp(velocity, 1, 127);
+        const float curved = velocityCurve(safeVelocity, velCurveMode_.load(std::memory_order_relaxed));
+        const int curvedVelocity = std::clamp(static_cast<int>(curved * 127.0f), 1, 127);
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+        if (layer == 0 && v2Bridge != nullptr) {
+            v2Bridge->noteOn(0, safeNote, curvedVelocity);
+            return;
+        }
+#endif
+        std::lock_guard<std::mutex> lock(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].synth) fluid_synth_noteon(layers_[layer].synth, 0, safeNote, curvedVelocity);
+#else
+        if (layers_[layer].font) tsf_note_on(layers_[layer].font, layers_[layer].presetIndex, safeNote, curved);
+#endif
+    }
+
+    void noteOffLayer(int layer, int note) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        if (layers_[layer].sustain.load(std::memory_order_relaxed)) return;
+        const int safeNote = std::clamp(note, 0, 127);
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+        if (layer == 0 && v2Bridge != nullptr) {
+            v2Bridge->noteOff(0, safeNote);
+            return;
+        }
+#endif
+        std::lock_guard<std::mutex> lock(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].synth) fluid_synth_noteoff(layers_[layer].synth, 0, safeNote);
+#else
+        if (layers_[layer].font) tsf_note_off(layers_[layer].font, layers_[layer].presetIndex, safeNote);
+#endif
+    }
+
     int getPresetCount(int layer) {
         if (layer < 0 || layer >= MAX_LAYERS) return 0;
         std::lock_guard<std::mutex> l(layers_[layer].mtx);
@@ -854,6 +897,20 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOff(
     JNIEnv*, jobject, jint note
 ) {
     gEngine.noteOff(note);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOnLayer(
+    JNIEnv*, jobject, jint layer, jint note, jint velocity
+) {
+    gEngine.noteOnLayer(layer, note, velocity);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOffLayer(
+    JNIEnv*, jobject, jint layer, jint note
+) {
+    gEngine.noteOffLayer(layer, note);
 }
 
 JNIEXPORT void JNICALL
