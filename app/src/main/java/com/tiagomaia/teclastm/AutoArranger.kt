@@ -246,11 +246,7 @@ class AutoArranger(
     private fun playDrumsForStep(s: Int) {
         val hits = when (section) {
             ArrangerSection.INTRO -> if (s % 4 == 0) listOf(Hit(s, 42, 38)) else emptyList()
-            ArrangerSection.FILL -> when (s) {
-                0, 2, 4, 6, 8, 10, 12, 14 -> listOf(Hit(s, if (s >= 8) 47 else 45, 88))
-                15 -> listOf(Hit(s, 49, 112))
-                else -> emptyList()
-            }
+            ArrangerSection.FILL -> fillPattern(style, s)
             ArrangerSection.ENDING -> when (s) {
                 0 -> listOf(Hit(s, 36, 112), Hit(s, 49, 108))
                 8 -> listOf(Hit(s, 38, 100))
@@ -259,6 +255,55 @@ class AutoArranger(
             else -> drumPattern(style, s, section == ArrangerSection.MAIN_B)
         }
         hits.forEach { emit(drumPart, it.note, it.velocity, 0.22f) }
+    }
+
+    private fun fillPattern(style: ArrangerStyle, step: Int): List<Hit> {
+        val hits = mutableListOf<Hit>()
+        fun hit(note: Int, velocity: Int) { hits += Hit(step, note, velocity) }
+        when (style) {
+            ArrangerStyle.POP -> when (step) {
+                8 -> hit(45, 76)
+                10 -> hit(47, 82)
+                12 -> hit(50, 90)
+                14 -> hit(38, 100)
+                15 -> hit(49, 112)
+            }
+            ArrangerStyle.ROCK -> when (step) {
+                8, 10, 12 -> hit(45 + (step - 8), 82 + (step - 8) * 3)
+                9, 11, 13 -> hit(38, 52)
+                14 -> hit(50, 108)
+                15 -> hit(49, 118)
+            }
+            ArrangerStyle.FORRO -> when (step) {
+                8, 10, 12, 14 -> hit(54, if (step == 14) 96 else 70)
+                12 -> hit(38, 86)
+                15 -> hit(49, 108)
+            }
+            ArrangerStyle.SERTANEJO -> when (step) {
+                8 -> hit(45, 78)
+                10 -> hit(38, 66)
+                12 -> hit(47, 90)
+                14 -> hit(50, 102)
+                15 -> hit(49, 112)
+            }
+            ArrangerStyle.GOSPEL -> when (step) {
+                8, 10, 12, 14 -> hit(38, if (step == 14) 108 else 62)
+                9, 11, 13 -> hit(38, 42)
+                15 -> hit(49, 116)
+            }
+            ArrangerStyle.SAMBA -> when (step) {
+                8, 10, 12, 14 -> hit(40, if (step == 14) 104 else 76)
+                9, 11, 13 -> hit(54, 54)
+                15 -> hit(56, 104)
+            }
+            ArrangerStyle.REGGAE -> when (step) {
+                8 -> hit(37, 70)
+                12 -> hit(38, 96)
+                14 -> hit(45, 82)
+                15 -> hit(49, 108)
+            }
+        }
+        return hits
     }
 
     private fun drumPattern(style: ArrangerStyle, s: Int, variationB: Boolean): List<Hit> {
