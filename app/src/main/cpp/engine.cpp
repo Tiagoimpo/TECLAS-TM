@@ -391,9 +391,7 @@ public:
             arrangerStopPending_.store(true, std::memory_order_release);
             return;
         }
-        arrangerFramesToTick_ = 0;
-        arrangerStepIndex_.store(0, std::memory_order_relaxed);
-        arrangerBar_.store(0, std::memory_order_relaxed);
+        arrangerResetPending_.store(true, std::memory_order_release);
         arrangerPlaying_.store(true, std::memory_order_release);
     }
 
@@ -414,6 +412,11 @@ public:
     void processArranger(int frames) {
 #if !defined(USE_FLUIDSYNTH)
         auto* bridge = teclastm::v2::getActiveBridge();
+        if (arrangerResetPending_.exchange(false, std::memory_order_acq_rel)) {
+            arrangerFramesToTick_ = 0.0f;
+            arrangerStepIndex_.store(0, std::memory_order_relaxed);
+            arrangerBar_.store(0, std::memory_order_relaxed);
+        }
         if (arrangerStopPending_.exchange(false, std::memory_order_acq_rel)) {
             if (bridge) {
                 bridge->allNotesOff(1);
@@ -959,6 +962,7 @@ private:
 
     std::atomic<bool> arrangerPlaying_{false};
     std::atomic<bool> arrangerStopPending_{false};
+    std::atomic<bool> arrangerResetPending_{false};
     std::atomic<int> arrangerBpm_{72};
     std::atomic<int> arrangerStyle_{0};
     std::atomic<int> arrangerSection_{0};
