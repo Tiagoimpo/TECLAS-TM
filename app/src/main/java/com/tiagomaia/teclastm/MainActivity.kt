@@ -542,6 +542,28 @@ class MainActivity : ComponentActivity() {
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
+            var showArrangerSheet by remember { mutableStateOf(false) }
+            var arrangerPlaying by remember { mutableStateOf(false) }
+            var arrangerBpm by remember { mutableIntStateOf(72) }
+            var arrangerStyle by remember { mutableIntStateOf(0) }
+            var arrangerSection by remember { mutableIntStateOf(1) }
+            var arrangerDensity by remember { mutableIntStateOf(55) }
+            var arrangerLoopBars by remember { mutableIntStateOf(4) }
+            var arrangerBassLock by remember { mutableStateOf(true) }
+            var arrangerBar by remember { mutableIntStateOf(0) }
+            var arrangerStep by remember { mutableIntStateOf(0) }
+            val tapTimes = remember { mutableStateListOf<Long>() }
+
+            LaunchedEffect(arrangerPlaying, arrangerBpm, arrangerStyle, arrangerSection, arrangerDensity, arrangerLoopBars, arrangerBassLock) {
+                nativeConfigureArranger(arrangerPlaying, arrangerBpm, arrangerStyle, arrangerSection, arrangerDensity, arrangerLoopBars, arrangerBassLock)
+            }
+            LaunchedEffect(showArrangerSheet, arrangerPlaying) {
+                while (showArrangerSheet && arrangerPlaying) {
+                    arrangerBar = runCatching { nativeGetArrangerPosition() }.getOrDefault(arrangerBar)
+                    arrangerStep = runCatching { nativeGetArrangerStep() }.getOrDefault(arrangerStep)
+                    kotlinx.coroutines.delay(80)
+                }
+            }
             var masterVolume by remember {
                 val v = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
                 masterVolumeCache = v
@@ -618,6 +640,42 @@ class MainActivity : ComponentActivity() {
                             dismissButton = {
                                 TextButton(onClick = { pendingUpdate = null }) { Text("Depois") }
                             }
+                        )
+                    }
+
+                    if (showArrangerSheet) {
+                        ArrangerSheet(
+                            palette = palette,
+                            playing = arrangerPlaying,
+                            bpm = arrangerBpm,
+                            style = arrangerStyle,
+                            section = arrangerSection,
+                            density = arrangerDensity,
+                            loopBars = arrangerLoopBars,
+                            bassLock = arrangerBassLock,
+                            bar = arrangerBar,
+                            step = arrangerStep,
+                            onPlay = { arrangerPlaying = !arrangerPlaying },
+                            onBpm = { arrangerBpm = it.coerceIn(45, 180) },
+                            onStyle = { arrangerStyle = it.coerceIn(0, 4); arrangerPlaying = false },
+                            onSection = { arrangerSection = it.coerceIn(0, 7) },
+                            onDensity = { arrangerDensity = it.coerceIn(0, 100) },
+                            onLoopBars = { arrangerLoopBars = it.coerceIn(1, 8) },
+                            onBassLock = { arrangerBassLock = it },
+                            onTap = {
+                                val now = System.currentTimeMillis()
+                                tapTimes.add(now)
+                                while (tapTimes.size > 4) tapTimes.removeAt(0)
+                                if (tapTimes.size >= 2) {
+                                    val intervals = tapTimes.zipWithNext { a, b -> b - a }.filter { it in 250L..2000L }
+                                    if (intervals.isNotEmpty()) arrangerBpm = (60000.0 / intervals.average()).toInt().coerceIn(45, 180)
+                                }
+                            },
+                            onPanic = {
+                                arrangerPlaying = false
+                                runCatching { nativeAllNotesOff() }
+                            },
+                            onClose = { showArrangerSheet = false }
                         )
                     }
 
@@ -770,6 +828,8 @@ class MainActivity : ComponentActivity() {
                             refreshLibrary()
                             showLibrarySheet = true
                         },
+                        onOpenArranger = { showArrangerSheet = true },
+                        chordLabel = liveChordLabelState.value,
                         onOpenAudioMidi = { showAudioMidiSheet = true },
                         onSelectLayer = { selectedLayerState.intValue = it },
                         onToggleLayer = { idx, enabled ->
