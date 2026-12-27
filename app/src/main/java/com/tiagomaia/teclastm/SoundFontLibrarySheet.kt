@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +90,7 @@ fun SoundFontLibrarySheet(
     var searchQuery by remember { mutableStateOf("") }
     var onlyFavorites by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+    var selectedPresetIndex by remember(expandedEntryId) { mutableIntStateOf(0) }
 
     val visibleItems = remember(items, searchQuery, onlyFavorites, sortMode) {
         val q = searchQuery.trim().lowercase()
@@ -376,7 +378,7 @@ fun SoundFontLibrarySheet(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("PRESETS INTERNOS • ${expandedPresetNames.size}", color = accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                            TextButton(onClick = { onLoadPresetAndReturn(0) }) {
+                            TextButton(onClick = { onLoadPresetAndReturn(selectedPresetIndex) }) {
                                 Text("USAR E VOLTAR", color = accentColor, fontSize = 10.sp)
                             }
                         }
@@ -389,7 +391,7 @@ fun SoundFontLibrarySheet(
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(Color.Black.copy(alpha = 0.22f))
-                                        .clickable { onSelectPreset(index) }
+                                         .clickable { selectedPresetIndex = index; onSelectPreset(index) }
                                         .padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
