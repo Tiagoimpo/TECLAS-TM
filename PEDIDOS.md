@@ -96,3 +96,13 @@
 - [ ] Não marcar testes físicos de áudio, MIDI, arranjador, importação ou interface como concluídos sem teste real no Android e evidência correspondente.
 
 - Status: **Registrado — implementação e validação ainda pendentes.** Este pedido exige alterações funcionais reais no código do repositório e build Android verde; a simples presença de arquivos, rótulos, controles visuais ou código que não seja chamado pelo fluxo real não satisfaz os requisitos.
+
+
+## 005 — Safe area e botões da Biblioteca de Timbres
+- Data: 27/12/2026
+- Resumo: corrigir o cabeçalho e a área de toque da Biblioteca de Timbres para respeitar os insets reais de status bar e display cutout em retrato/paisagem; impedir que botões invadam a faixa de notificações/Wi-Fi ou sejam cortados nas bordas; manter ARQUIVO, PASTA e FECHAR visíveis, nomeados e com área de toque confortável.
+- Preservação obrigatória: manter a lista unificada de timbres, prévia/ativação com um toque, confirmação/retorno com dois toques ou Fechar, além da coluna MASTER com Home e 2º sem alterações.
+- Implementado: container da Biblioteca passou a aplicar safeDrawing no topo e laterais, statusBars/displayCutout/navigation insets e margem superior adicional; cabeçalho reorganizado em duas linhas sem rolagem horizontal, com ARQUIVO, PASTA e FECHAR em áreas de toque mínimas de 48 dp.
+- Arquivos alterados: `app/src/main/java/com/tiagomaia/teclastm/SoundFontLibrarySheet.kt`.
+- Validação: aguardando compilação Android via GitHub Actions; validação visual em aparelho em retrato/paisagem ainda pendente.
+- Status: **Implementado no código — aguardando build verde e teste visual físico.**
