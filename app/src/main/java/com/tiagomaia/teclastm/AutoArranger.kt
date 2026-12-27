@@ -448,7 +448,7 @@ class AutoArranger(
      * desnecessários quando o acorde muda ou quando a inversão é diferente.
      */
     private fun bassNote(interval: Int): Int {
-        val pitchClass = (chordBassPitchClass + interval) % 12
+        val pitchClass = if (interval == 0) chordBassPitchClass else (chordRoot + interval) % 12
         val candidates = (28..55).filter { it % 12 == pitchClass }
         val previous = lastBassMidi
         val chosen = if (previous == null) {
