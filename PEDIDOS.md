@@ -122,3 +122,10 @@
 - Arquivos alterados: `MainActivity.kt`, `SoundFontLibrary.kt`, `SoundFontLibrarySheet.kt`, `app/build.gradle.kts`.
 - Validação: aguardando GitHub Actions; teste físico com pasta SAF contendo arquivos em subpastas e importação individual ainda pendentes.
 - Status: **Implementado no código — aguardando build verde e teste físico.**
+
+
+### Validação adicional do Pedido 006 — 27/12/2026
+- A execução #324 falhou na compilação Kotlin por imports ausentes em `SoundFontLibrarySheet.kt`: `safeDrawing` e `heightIn` não resolvidos.
+- Correção aplicada: adicionados os imports de `androidx.compose.foundation.layout.safeDrawing` e `heightIn`.
+- Commit da correção: `1b4938a2cdc939135235afe9a1ff8ceb89ec9203`.
+- Status: aguardando nova execução do GitHub Actions para confirmar compilação; teste físico Android continua pendente.
