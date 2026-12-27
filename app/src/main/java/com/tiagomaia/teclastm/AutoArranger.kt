@@ -42,6 +42,10 @@ class AutoArranger(
     private var playing = false
     private var bpm = 110
     private var beatsPerBar = 4
+    private var customDrumPattern = false
+    private var customKickMask = 0
+    private var customSnareMask = 0
+    private var customHatMask = 0
     private var style = ArrangerStyle.POP
     private var drumPart = 10
     private var bassPart = 11
@@ -80,7 +84,11 @@ class AutoArranger(
         bass: Int = bassPart,
         drumsLevel: Float = drumLevel,
         bassLevelValue: Float = bassLevel,
-        meterNumerator: Int = beatsPerBar
+        meterNumerator: Int = beatsPerBar,
+        customPatternEnabled: Boolean = customDrumPattern,
+        kickMask: Int = customKickMask,
+        snareMask: Int = customSnareMask,
+        hatMask: Int = customHatMask
     ) {
         bpm = tempo.coerceIn(40, 240)
         style = rhythm
@@ -89,6 +97,10 @@ class AutoArranger(
         drumLevel = drumsLevel.coerceIn(0f, 1f)
         bassLevel = bassLevelValue.coerceIn(0f, 1f)
         beatsPerBar = meterNumerator.coerceIn(3, 4)
+        customDrumPattern = customPatternEnabled
+        customKickMask = kickMask and 0xFFFF
+        customSnareMask = snareMask and 0xFFFF
+        customHatMask = hatMask and 0xFFFF
     }
 
     @Synchronized
@@ -438,6 +450,15 @@ class AutoArranger(
             else -> Unit
         }
         if (variationB && s == 0) add(49, 88)
+        if (customDrumPattern) {
+            // O editor substitui apenas bumbo, caixa e chimbal fechado.
+            // Pratos abertos e percussões próprias do estilo continuam ativos.
+            hits.removeAll { it.note == 36 || it.note == 38 || it.note == 40 || it.note == 42 }
+            val bit = 1 shl s
+            if ((customKickMask and bit) != 0) add(36, if (s % 4 == 0) 112 else 88)
+            if ((customSnareMask and bit) != 0) add(if (style == ArrangerStyle.SAMBA) 40 else 38, 96)
+            if ((customHatMask and bit) != 0) add(42, if (s % 4 == 0) 68 else 48)
+        }
         return hits
     }
 
