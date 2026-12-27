@@ -599,17 +599,12 @@ class MainActivity : ComponentActivity() {
                                 items = libraryItems,
                                 selectedId = selectedLibraryId,
                                 onScanDownloads = {
-                                    scope.launch {
-                                        runCatching { sfLibrary.scanDownloadsSf2() }
-                                        refreshLibrary()
-                                    }
+                                    // Acesso SAF: funciona com Scoped Storage no Android 11+.
+                                    pickSf2FolderLauncher.launch(null)
                                 },
                                 onPickFile = {
                                     showLibrarySheet = false
                                     pickSf2Launcher.launch(arrayOf("application/octet-stream", "audio/x-soundfont", "*/*"))
-                                },
-                                onPickFolder = {
-                                    pickSf2FolderLauncher.launch(null)
                                 },
                                 onToggleFavorite = { entry ->
                                     scope.launch {
