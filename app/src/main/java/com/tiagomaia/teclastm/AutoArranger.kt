@@ -432,14 +432,16 @@ class AutoArranger(
         val offset = offsets[s] ?: return
         val interval = when {
             offset == 7 -> 7
-            offset == 4 -> if (chordQuality.startsWith("m") || chordQuality == "dim") 3 else 4
+            offset == 4 -> if (isMinorChord() || chordQuality == "dim") 3 else 4
             section == ArrangerSection.MAIN_B && s == 12 ->
-                if (chordQuality.startsWith("m")) 3 else 4
+                if (isMinorChord()) 3 else 4
             else -> 0
         }
         val velocity = if (offset == 0) 100 else 82
         emit(bassPart, bassNote(interval), velocity, 0.88f)
     }
+
+    private fun isMinorChord(): Boolean = chordQuality in setOf("m", "m6", "m7", "m9", "m7b5")
 
     /**
      * Escolhe a oitava mais próxima da nota de baixo anterior, evitando saltos
