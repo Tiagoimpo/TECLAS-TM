@@ -200,47 +200,101 @@ class MainActivity : ComponentActivity() {
     private var midiPendingStatus = 0
     private var midiPendingData1 = -1
     private val liveChordLock = Any()
-    private val liveHeldNotes = mutableSetOf<Int>()
+    // Separate note ownership prevents a MIDI release from silencing the same
+    // pitch that is still held on the on-screen keyboard (and vice versa).
+    private val liveHeldNotesBySource = mutableMapOf<Int, MutableMap<Int, Int>>()
     private val liveChordLabelState = mutableStateOf("—")
     private val noteNames = arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+    private val chordNoteNames = arrayOf("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
+    private val liveChordDebounce = Runnable { publishLiveChord() }
 
-    private fun updateLiveChord(note: Int, down: Boolean) {
+    private fun updateLiveChord(note: Int, down: Boolean, source: Int) {
+        val safeNote = note.coerceIn(0, 127)
         synchronized(liveChordLock) {
-            if (down) liveHeldNotes.add(note.coerceIn(0, 127)) else liveHeldNotes.remove(note.coerceIn(0, 127))
-            val held = liveHeldNotes.toList().sorted()
-            if (held.size < 3) {
-                liveChordLabelState.value = if (held.isEmpty()) "—" else noteNames[held.first() % 12]
-                if (held.isNotEmpty()) runCatching { nativeSetArrangerChord(held.first(), held.first(), 0) }
-                return
+            val sourceNotes = liveHeldNotesBySource.getOrPut(source) { mutableMapOf() }
+            if (down) {
+                sourceNotes[safeNote] = (sourceNotes[safeNote] ?: 0) + 1
+            } else {
+                val remaining = (sourceNotes[safeNote] ?: 0) - 1
+                if (remaining > 0) sourceNotes[safeNote] = remaining else sourceNotes.remove(safeNote)
+                if (sourceNotes.isEmpty()) liveHeldNotesBySource.remove(source)
             }
-            val pcs = held.map { it % 12 }.distinct().toSet()
-            val qualities = listOf(
-                Pair(setOf(0, 4, 7), 0), Pair(setOf(0, 3, 7), 1),
-                Pair(setOf(0, 2, 7), 2), Pair(setOf(0, 5, 7), 3),
-                Pair(setOf(0, 3, 6), 4), Pair(setOf(0, 4, 8), 5),
-                Pair(setOf(0, 4, 7, 10), 6), Pair(setOf(0, 4, 7, 11), 7),
-                Pair(setOf(0, 3, 7, 10), 8), Pair(setOf(0, 3, 7, 11), 9),
-                Pair(setOf(0, 3, 6, 10), 10), Pair(setOf(0, 3, 6, 9), 11),
-                Pair(setOf(0, 4, 7, 9), 12), Pair(setOf(0, 3, 7, 9), 13)
-            )
-            var found: Pair<Int, Int>? = null
-            for (candidate in held) {
-                val rootPc = candidate % 12
-                val intervals = pcs.map { (it - rootPc + 12) % 12 }.toSet()
-                val match = qualities.firstOrNull { it.first == intervals }
-                if (match != null) { found = Pair(candidate, match.second); break }
-            }
-            val bass = held.first()
-            val root = found?.first ?: bass
-            val quality = found?.second ?: 0
-            val suffix = when (quality) {
-                1 -> "m"; 2 -> "sus2"; 3 -> "sus4"; 4 -> "dim"; 5 -> "aug"; 6 -> "7"; 7 -> "maj7";
-                8 -> "m7"; 9 -> "mMaj7"; 10 -> "m7b5"; 11 -> "dim7"; 12 -> "6"; 13 -> "m6"; else -> ""
-            }
-            val inversion = if (bass % 12 != root % 12) "/${noteNames[bass % 12]}" else ""
-            liveChordLabelState.value = noteNames[root % 12] + suffix + inversion
-            runCatching { nativeSetArrangerChord(root, bass, quality) }
         }
+        // A 60 ms stability window rejects transient partial voicings while
+        // keeping the display responsive to real chord changes.
+        mainHandler.removeCallbacks(liveChordDebounce)
+        mainHandler.postDelayed(liveChordDebounce, 60L)
+    }
+
+    private fun publishLiveChord() {
+        val held = synchronized(liveChordLock) {
+            liveHeldNotesBySource.values
+                .flatMap { notes -> notes.filterValues { it > 0 }.keys }
+                .distinct()
+                .sorted()
+        }
+        if (held.isEmpty()) {
+            liveChordLabelState.value = "—"
+            return
+        }
+        if (held.size < 3) {
+            liveChordLabelState.value = held.joinToString("-") { chordNoteNames[it % 12] }
+            runCatching { nativeSetArrangerChord(held.first(), held.first(), 0) }
+            return
+        }
+
+        val pitchClasses = held.map { it % 12 }.distinct().toSet()
+        // Exact interval templates avoid misclassifying a minor third as major.
+        // Candidate roots are tested independently of the bass note, so
+        // inversions retain the correct chord quality.
+        val qualities = listOf(
+            Pair(setOf(0, 4, 7), 0), Pair(setOf(0, 3, 7), 1),
+            Pair(setOf(0, 2, 7), 2), Pair(setOf(0, 5, 7), 3),
+            Pair(setOf(0, 3, 6), 4), Pair(setOf(0, 4, 8), 5),
+            Pair(setOf(0, 4, 7, 10), 6), Pair(setOf(0, 4, 7, 11), 7),
+            Pair(setOf(0, 3, 7, 10), 8), Pair(setOf(0, 3, 7, 11), 9),
+            Pair(setOf(0, 3, 6, 10), 10), Pair(setOf(0, 3, 6, 9), 11),
+            Pair(setOf(0, 4, 7, 9), 12), Pair(setOf(0, 3, 7, 9), 13)
+        )
+        var found: Pair<Int, Int>? = null
+        for (candidate in held) {
+            val rootPc = candidate % 12
+            val intervals = pitchClasses.map { (it - rootPc + 12) % 12 }.toSet()
+            val match = qualities.firstOrNull { it.first == intervals }
+            if (match != null) {
+                found = Pair(candidate, match.second)
+                break
+            }
+        }
+
+        val bass = held.first()
+        val root = found?.first ?: bass
+        val quality = found?.second ?: 0
+        val third = when (quality) {
+            2 -> 2
+            3 -> 5
+            1, 4, 8, 9, 10, 11, 13 -> 3
+            else -> 4
+        }
+        val fifth = when (quality) {
+            4, 10, 11 -> 6
+            5 -> 8
+            else -> 7
+        }
+        val chordToneIntervals = mutableListOf(0, third, fifth)
+        when (quality) {
+            6, 8, 10 -> chordToneIntervals.add(10)
+            7, 9 -> chordToneIntervals.add(11)
+            11, 12, 13 -> chordToneIntervals.add(9)
+        }
+        val suffix = when (quality) {
+            1 -> "m"; 2 -> "sus2"; 3 -> "sus4"; 4 -> "dim"; 5 -> "aug"; 6 -> "7"; 7 -> "maj7";
+            8 -> "m7"; 9 -> "mMaj7"; 10 -> "m7b5"; 11 -> "dim7"; 12 -> "6"; 13 -> "m6"; else -> ""
+        }
+        val inversion = if (bass % 12 != root % 12) "/${chordNoteNames[bass % 12]}" else ""
+        val chordNotes = chordToneIntervals.map { chordNoteNames[(root + it) % 12] }.distinct()
+        liveChordLabelState.value = "${chordNoteNames[root % 12]}${suffix}${inversion} • ${chordNotes.joinToString("-")}"
+        runCatching { nativeSetArrangerChord(root, bass, quality) }
     }
 
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
@@ -335,7 +389,7 @@ class MainActivity : ComponentActivity() {
                     mapped
                 }
                 runCatching { nativePushMidi(status, note, vel) }
-                updateLiveChord(note, vel > 0)
+                updateLiveChord(note, vel > 0, source = 0)
             }
             0x80 -> {
                 val note = synchronized(midiHeldNotesLock) {
@@ -347,7 +401,7 @@ class MainActivity : ComponentActivity() {
                     mapped
                 }
                 runCatching { nativePushMidi(status, note, 0) }
-                updateLiveChord(note, false)
+                updateLiveChord(note, false, source = 0)
             }
             0xE0 -> runCatching { nativePushMidi(status, d1, d2) }
             0xB0 -> {
@@ -1069,10 +1123,10 @@ class MainActivity : ComponentActivity() {
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
                                 nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
-                                updateLiveChord(transposed, true)
+                                updateLiveChord(transposed, true, source = 1)
                             } else {
                                 nativeNoteOff(transposed)
-                                updateLiveChord(transposed, false)
+                                updateLiveChord(transposed, false, source = 1)
                             }
                         }
                     )

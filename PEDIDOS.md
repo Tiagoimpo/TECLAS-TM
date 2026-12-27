@@ -182,3 +182,11 @@
 - Validação desta correção: pendente novo workflow após o commit. O sucesso do build #354 valida somente o SHA anterior.
 - Pendências críticas ainda abertas no Pedido 004: callback Oboe ainda tenta adquirir mutexes de camada com `try_to_lock` (não atende ao requisito estrito de callback sem locks); o roteamento MIDI precisa validar CC por canal e CC120/123; a ponte FluidLite usa ponteiro global cuja troca/libertação precisa de proteção de tempo de vida sem bloquear o callback; kit GM de fábrica ainda não foi comprovado como presente; estado central único e testes físicos continuam pendentes.
 - Status: **correção pontual enviada; Pedido 004 permanece em andamento e não pode ser declarado concluído.**
+
+
+### Correção incremental do detector de acordes — 27/12/2026
+- Correção implementada em `MainActivity.kt`: teclado virtual e entrada MIDI agora mantêm contagem de notas por origem; soltar uma nota em uma origem não apaga a mesma nota ainda sustentada pela outra.
+- Adicionada janela de estabilidade/debounce de 60 ms antes de atualizar o acorde e enviar o estado ao arranjador.
+- O reconhecimento continua testando a fundamental separadamente da nota mais grave, preserva a inversão e agora exibe o acorde junto das notas (por exemplo, `Cm • C-E♭-G`).
+- Arquivo alterado: `app/src/main/java/com/tiagomaia/teclastm/MainActivity.kt`.
+- Validação: compilação Kotlin e teste de teclado + MIDI simultâneos aguardam GitHub Actions e aparelho Android. Este ajuste não valida os demais requisitos do Pedido 004.
