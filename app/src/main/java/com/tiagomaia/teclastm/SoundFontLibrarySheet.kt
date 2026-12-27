@@ -80,6 +80,8 @@ fun SoundFontLibrarySheet(
     selectedId: String?,
     onScanDownloads: () -> Unit,
     onPickFile: () -> Unit,
+    isImporting: Boolean = false,
+    importProgressText: String = "",
     onToggleFavorite: (SoundFontEntry) -> Unit,
     onSelect: (SoundFontEntry) -> Unit,
     onLoadAndReturn: (SoundFontEntry) -> Unit,
@@ -201,6 +203,7 @@ fun SoundFontLibrarySheet(
             ) {
                 OutlinedButton(
                     onClick = onPickFile,
+                    enabled = !isImporting,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.8f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor),
@@ -210,12 +213,40 @@ fun SoundFontLibrarySheet(
                 }
                 Button(
                     onClick = onScanDownloads,
+                    enabled = !isImporting,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     Text("PASTA", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
+            }
+        }
+
+        if (importProgressText.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accentColor.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isImporting) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = accentColor,
+                        strokeWidth = 2.dp
+                    )
+                }
+                Text(
+                    text = importProgressText,
+                    color = if (visor == LibraryVisorStyle.RETRO_LCD) accentColor else Color.White,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
