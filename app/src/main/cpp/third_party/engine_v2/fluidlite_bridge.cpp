@@ -51,9 +51,10 @@ void FluidLiteBridge::allNotesOff(int channel) {
     if (!synth_) return;
     auto* synth = static_cast<fluid_synth_t*>(synth_);
     if (channel < 0) {
-        for (int ch = 0; ch < 16; ++ch) fluid_synth_all_sounds_off(synth, ch);
+        for (int ch = 0; ch < 16; ++ch) { fluid_synth_cc(synth, ch, 120, 0); fluid_synth_cc(synth, ch, 123, 0); }
     } else {
-        fluid_synth_all_sounds_off(synth, channel);
+        fluid_synth_cc(synth, channel, 120, 0);
+        fluid_synth_cc(synth, channel, 123, 0);
     }
 }
 
