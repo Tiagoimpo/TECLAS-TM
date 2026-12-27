@@ -961,6 +961,23 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeSetArrangerChord(
     gEngine.setArrangerChord(rootMidi, bassMidi, quality);
 }
 
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeConfigureArranger(
+    JNIEnv*, jobject, jboolean playing, jint bpm, jint style, jint section,
+    jint density, jint loopBars, jboolean bassLock
+) {
+    gEngine.configureArranger(
+        playing == JNI_TRUE, bpm, style, section, density, loopBars, bassLock == JNI_TRUE
+    );
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetArrangerChord(
+    JNIEnv*, jobject, jint rootMidi, jint bassMidi, jint quality
+) {
+    gEngine.setArrangerChord(rootMidi, bassMidi, quality);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeInitEngine(JNIEnv*, jobject) {
     return gEngine.start() ? JNI_TRUE : JNI_FALSE;
