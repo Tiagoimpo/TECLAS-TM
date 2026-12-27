@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +28,10 @@ data class ArrangerUiState(
     val style: ArrangerStyle = ArrangerStyle.POP,
     val bpm: Int = 110,
     val meterNumerator: Int = 4,
+    val customPatternEnabled: Boolean = false,
+    val kickMask: Int = 0,
+    val snareMask: Int = 0,
+    val hatMask: Int = 0,
     val playing: Boolean = false,
     val drumPart: Int = 10,
     val bassPart: Int = 11,
@@ -41,6 +48,7 @@ fun ArrangerPanel(
     onStyleChange: (ArrangerStyle) -> Unit,
     onTempoChange: (Int) -> Unit,
     onMeterChange: (Int) -> Unit,
+    onDrumPatternChange: (Boolean, Int, Int, Int) -> Unit,
     onStart: (Boolean) -> Unit,
     onStop: () -> Unit,
     onFill: () -> Unit,
@@ -113,6 +121,29 @@ fun ArrangerPanel(
             }
         }
 
+        ArrangerCard(palette, "EDITOR DE BATERIA • 16 PASSOS") {
+            Text(
+                if (state.customPatternEnabled) "PADRÃO PERSONALIZADO ATIVO" else "PADRÃO DO ESTILO • toque nos passos para personalizar",
+                color = if (state.customPatternEnabled) palette.accent else palette.textMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            )
+            DrumStepRow("BUMBO", state.kickMask, palette) { step ->
+                onDrumPatternChange(true, state.kickMask xor (1 shl step), state.snareMask, state.hatMask)
+            }
+            DrumStepRow("CAIXA", state.snareMask, palette) { step ->
+                onDrumPatternChange(true, state.kickMask, state.snareMask xor (1 shl step), state.hatMask)
+            }
+            DrumStepRow("CHIMBAL", state.hatMask, palette) { step ->
+                onDrumPatternChange(true, state.kickMask, state.snareMask, state.hatMask xor (1 shl step))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                ArrangerButton("RESTAURAR PADRÃO DO ESTILO", palette, false) {
+                    onDrumPatternChange(false, 0, 0, 0)
+                }
+            }
+        }
+
         ArrangerPartCard("BATERIA", state.drumPart, state.drumLevel, moduleLayers.firstOrNull { it.index == state.drumPart }, palette, onDrumPartChange, onDrumLevelChange, onPickDrumSound)
         ArrangerPartCard("BAIXO AUTOMÁTICO", state.bassPart, state.bassLevel, moduleLayers.firstOrNull { it.index == state.bassPart }, palette, onBassPartChange, onBassLevelChange, onPickBassSound)
         Text(
@@ -120,6 +151,37 @@ fun ArrangerPanel(
             color = palette.textMuted,
             fontSize = 10.sp
         )
+    }
+}
+
+@Composable
+private fun DrumStepRow(
+    label: String,
+    mask: Int,
+    palette: StagePalette,
+    onToggle: (Int) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = palette.textMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(54.dp))
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            (0 until 16).forEach { step ->
+                val active = (mask and (1 shl step)) != 0
+                Column(
+                    Modifier.width(23.dp).height(27.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (active) palette.accent.copy(alpha = 0.28f) else palette.surfaceAlt)
+                        .border(1.dp, if (active) palette.accent else palette.border.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                        .clickable { onToggle(step) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text((step + 1).toString(), color = if (active) palette.accent else palette.textMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 
