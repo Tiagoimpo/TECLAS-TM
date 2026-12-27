@@ -1787,7 +1787,7 @@ private fun ModuleFaderPanel(
                     onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
                     visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
                     onLearnCc = { onLearnLayerCc(idx) },
-                    channelTitle = "CH${(idx - 3).toString().padStart(1, '0')}"
+                    channelTitle = "CH ${(idx - 3).toString().padStart(1, '0')}"
                 )
             }
             MasterFaderColumn(
@@ -2067,7 +2067,7 @@ private fun MixerChannelColumn(
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
         Text(
-            channelTitle ?: "CH${layer.index + 1}",
+            channelTitle ?: "CH ${layer.index + 1}",
             color = if (isSelected) Color(0xFF25B8E6) else palette.textPrimary,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 10.sp,
@@ -2450,9 +2450,17 @@ private fun ThemeExpandButton(
                         .background(palette.accent)
                 )
                 Text(
+                    text = "TEMAS",
+                    color = palette.accent,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
                     text = current.label,
                     color = palette.textPrimary,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
