@@ -494,6 +494,7 @@ class MainActivity : ComponentActivity() {
                     ArrangerUiState(
                         style = savedStyle,
                         bpm = prefs.getInt("arranger_bpm", 110).coerceIn(40, 240),
+                        meterNumerator = prefs.getInt("arranger_beats_per_bar", 4).coerceIn(3, 4),
                         playing = arrangerPlayingState.value,
                         drumPart = savedDrumPart,
                         bassPart = savedBassPart,
@@ -522,7 +523,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(
-                arrangerState.style, arrangerState.bpm, arrangerState.drumPart, arrangerState.bassPart,
+                arrangerState.style, arrangerState.bpm, arrangerState.meterNumerator, arrangerState.drumPart, arrangerState.bassPart,
                 arrangerState.drumLevel, arrangerState.bassLevel
             ) {
                 arrangerDrumPartCache = arrangerState.drumPart
@@ -533,11 +534,13 @@ class MainActivity : ComponentActivity() {
                     drums = arrangerState.drumPart,
                     bass = arrangerState.bassPart,
                     drumsLevel = arrangerState.drumLevel,
-                    bassLevelValue = arrangerState.bassLevel
+                    bassLevelValue = arrangerState.bassLevel,
+                    meterNumerator = arrangerState.meterNumerator
                 )
                 prefs.edit()
                     .putString("arranger_style", arrangerState.style.name)
-                    .putInt("arranger_bpm", arrangerState.bpm)
+                     .putInt("arranger_bpm", arrangerState.bpm)
+                    .putInt("arranger_beats_per_bar", arrangerState.meterNumerator)
                     .putInt("arranger_drum_part", arrangerState.drumPart)
                     .putInt("arranger_bass_part", arrangerState.bassPart)
                     .putFloat("arranger_drum_level", arrangerState.drumLevel)
@@ -882,13 +885,15 @@ class MainActivity : ComponentActivity() {
                         arrangerState = arrangerState,
                         onArrangerStyleChange = { style -> arrangerState = arrangerState.copy(style = style) },
                         onArrangerTempoChange = { bpm -> arrangerState = arrangerState.copy(bpm = bpm.coerceIn(40, 240)) },
+                        onArrangerMeterChange = { beats -> arrangerState = arrangerState.copy(meterNumerator = beats.coerceIn(3, 4)) },
                         onArrangerStart = { withIntro ->
                             nativeSetLayerEnabled(arrangerState.drumPart, true)
                             nativeSetLayerEnabled(arrangerState.bassPart, true)
                             autoArranger.configure(
                                 tempo = arrangerState.bpm, rhythm = arrangerState.style,
                                 drums = arrangerState.drumPart, bass = arrangerState.bassPart,
-                                drumsLevel = arrangerState.drumLevel, bassLevelValue = arrangerState.bassLevel
+                                drumsLevel = arrangerState.drumLevel, bassLevelValue = arrangerState.bassLevel,
+                                meterNumerator = arrangerState.meterNumerator
                             )
                             nativeSetArrangerParts(arrangerState.drumPart, arrangerState.bassPart, true)
                             autoArranger.start(withIntro)
@@ -1534,6 +1539,7 @@ private fun StageScreen(
     arrangerState: ArrangerUiState,
     onArrangerStyleChange: (ArrangerStyle) -> Unit,
     onArrangerTempoChange: (Int) -> Unit,
+    onArrangerMeterChange: (Int) -> Unit,
     onArrangerStart: (Boolean) -> Unit,
     onArrangerStop: () -> Unit,
     onArrangerFill: () -> Unit,
@@ -1670,6 +1676,7 @@ private fun StageScreen(
                 moduleLayers = moduleLayers,
                 onStyleChange = onArrangerStyleChange,
                 onTempoChange = onArrangerTempoChange,
+                onMeterChange = onArrangerMeterChange,
                 onStart = onArrangerStart,
                 onStop = onArrangerStop,
                 onFill = onArrangerFill,
