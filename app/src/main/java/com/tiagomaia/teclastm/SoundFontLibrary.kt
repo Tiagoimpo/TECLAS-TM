@@ -82,11 +82,23 @@ class SoundFontLibrary(private val context: Context) {
         val candidates = mutableListOf<File>()
         val roots = buildList {
             add(storageDir)
+            add(File(context.filesDir, "sf2_layers"))
+            add(File(context.filesDir, "importados"))
+            add(File(context.filesDir, "Importados"))
+            add(File(context.filesDir, "timbres"))
+            add(File(context.filesDir, "Timbres sf2"))
+            context.getExternalFilesDir(null)?.let { appExternal ->
+                add(File(appExternal, "soundfonts"))
+                add(File(appExternal, "sf2"))
+                add(File(appExternal, "importados"))
+            }
             val extRoot = Environment.getExternalStorageDirectory()
             if (extRoot != null) {
                 add(File(extRoot, "Download"))
                 add(File(extRoot, "Downloads"))
                 add(File(extRoot, "Download/TECLAS-TM-SF2"))
+                add(File(extRoot, "TECLAS-TM/Importados"))
+                add(File(extRoot, "TECLAS-TM/Timbres sf2"))
             }
             context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { add(it) }
         }
