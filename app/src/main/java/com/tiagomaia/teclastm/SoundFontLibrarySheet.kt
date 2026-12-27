@@ -75,6 +75,7 @@ fun SoundFontLibrarySheet(
     selectedId: String?,
     onScanDownloads: () -> Unit,
     onPickFile: () -> Unit,
+    onPickFolder: () -> Unit,
     onToggleFavorite: (SoundFontEntry) -> Unit,
     onSelect: (SoundFontEntry) -> Unit,
     onLoadAndReturn: (SoundFontEntry) -> Unit,
@@ -173,6 +174,13 @@ fun SoundFontLibrarySheet(
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black)
             ) {
                 Text("Importar .SF2", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = onPickFolder,
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
+            ) {
+                Text("Importar pasta", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
             TextButton(onClick = onClose) {
                 Text("PALCO", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
