@@ -526,6 +526,7 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 nativeSetLayerEnabled(state.index, state.enabled)
                 nativeSetLayerVolume(state.index, state.volume * masterVolumeCache)
+                nativeSetLayerPan(state.index, state.pan)
                 nativeSetLayerMix(state.index, state.volume * masterVolumeCache, state.reverb, state.chorus, 0.15f)
             }
             if (state.sf2Path != null && engineReady) {
@@ -785,6 +786,33 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onApplyPreset = { presetIdx ->
                                     applyPresetToLayer(idx, presetIdx)
+                                },
+                                onVolumeChange = { value ->
+                                    updateLayer(idx) { it.copy(volume = value) }
+                                    prefs.edit().putFloat("l${idx}_vol", value).apply()
+                                    runCatching { nativeSetLayerVolume(idx, value * masterVolumeCache) }
+                                },
+                                onPanChange = { value ->
+                                    updateLayer(idx) { it.copy(pan = value) }
+                                    prefs.edit().putFloat("l${idx}_pan", value).apply()
+                                    runCatching { nativeSetLayerPan(idx, value) }
+                                },
+                                onMute = {
+                                    val enabled = !(layersState.getOrNull(idx)?.enabled ?: true)
+                                    updateLayer(idx) { it.copy(enabled = enabled) }
+                                    runCatching { nativeSetLayerEnabled(idx, enabled) }
+                                },
+                                onSolo = {
+                                    layersState.forEach { state ->
+                                        val enabled = state.index == idx
+                                        updateLayer(state.index) { it.copy(enabled = enabled) }
+                                        runCatching { nativeSetLayerEnabled(state.index, enabled) }
+                                    }
+                                },
+                                onFx = {
+                                    updateLayer(idx) { it.copy(reverb = if (it.reverb > 0f || it.chorus > 0f) 0f else 0.35f, chorus = if (it.reverb > 0f || it.chorus > 0f) 0f else 0.2f) }
+                                    val state = layersState[idx]
+                                    runCatching { nativeSetLayerMix(idx, state.volume * masterVolumeCache, state.reverb, state.chorus, 0.15f) }
                                 }
                             )
                         }
@@ -869,6 +897,7 @@ class MainActivity : ComponentActivity() {
                                         layer.copy(chorus = value)
                                     }
                                 }
+                                if (kind == "pan") runCatching { nativeSetLayerPan(idx, next.pan) }
                                 runCatching {
                                     nativeSetLayerMix(
                                         idx,
@@ -1240,6 +1269,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
     external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
     external fun nativeSetLayerVolume(layer: Int, volume: Float)
+    external fun nativeSetLayerPan(layer: Int, pan: Float)
     external fun nativeSetEq(lowDb: Float, midDb: Float, highDb: Float)
     external fun nativeSetFxMix(reverb: Float, chorus: Float, delay: Float)
     external fun nativeSetCompGain(gain: Float)
