@@ -180,8 +180,28 @@ class MainActivity : ComponentActivity() {
     private val audioStatusState = mutableStateOf("Audio: iniciando")
     private val themeIdState = mutableStateOf(StageThemeId.NEON)
     private val audioMidiConfigState = mutableStateOf(AudioMidiConfig())
+    private val arrangerPlayingState = mutableStateOf(false)
+    private val arrangerChordLabelState = mutableStateOf("C")
+    private val arrangerHeldNotes = mutableSetOf<Int>()
+    private var arrangerDrumPartCache = 10
+    private var arrangerBassPartCache = 11
+    private lateinit var autoArranger: AutoArranger
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
+    }
+
+    private fun updateArrangerChord(note: Int, down: Boolean) {
+        val snapshot = synchronized(arrangerHeldNotes) {
+            if (down) arrangerHeldNotes.add(note) else arrangerHeldNotes.remove(note)
+            arrangerHeldNotes.toSet()
+        }
+        mainHandler.post {
+            if (::autoArranger.isInitialized) autoArranger.updateChord(snapshot)
+            if (snapshot.isNotEmpty()) {
+                val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+                arrangerChordLabelState.value = names[(snapshot.minOrNull() ?: 0) % 12]
+            }
+        }
     }
 
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
@@ -216,12 +236,19 @@ class MainActivity : ComponentActivity() {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
                     runCatching { nativePushMidi(status, note, vel) }
-                    if (vel == 0) nativeNoteOff(note) else nativeNoteOn(note, vel)
+                    if (vel == 0) {
+                        nativeNoteOff(note)
+                        updateArrangerChord(note, false)
+                    } else {
+                        nativeNoteOn(note, vel)
+                        updateArrangerChord(note, true)
+                    }
                 }
                 0x80 -> {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     runCatching { nativePushMidi(status, note, 0) }
                     nativeNoteOff(note)
+                    updateArrangerChord(note, false)
                 }
                 0xE0 -> {
                     runCatching { nativePushMidi(status, d1, d2) }
@@ -410,6 +437,15 @@ class MainActivity : ComponentActivity() {
 
         val cfg = audioMidiConfigState.value
         engineReady = runCatching { nativeInitEngine() }.getOrDefault(false)
+        autoArranger = AutoArranger(
+            onNoteOn = { part, note, velocity -> runCatching { nativeNoteOnLayer(part, note, velocity) } },
+            onNoteOff = { part, note -> runCatching { nativeNoteOffLayer(part, note) } },
+            onPlaybackChanged = { playing ->
+                arrangerPlayingState.value = playing
+                nativeSetArrangerParts(arrangerDrumPartCache, arrangerBassPartCache, playing)
+            }
+        )
+        nativeSetLiveGroup(1)
         runCatching { restoreAudioSettings(velCurve = curveToNativeMode(cfg.velocityCurve)) }
         applyEngineConfig(cfg, reinitIfNeeded = false)
 
@@ -1099,6 +1135,8 @@ class MainActivity : ComponentActivity() {
             runCatching { unregisterReceiver(rec) }
             activeDownloadReceiver = null
         }
+        if (::autoArranger.isInitialized) autoArranger.stop()
+        nativeSetArrangerParts(arrangerDrumPartCache, arrangerBassPartCache, false)
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
@@ -1122,6 +1160,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetCrossfadeSamples(samples: Int)
     external fun nativeSetReverbParams(roomSize: Float, damping: Float, wet: Float)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
+    external fun nativeSetLiveGroup(group: Int)
+    external fun nativeSetArrangerParts(drumPart: Int, bassPart: Int, active: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
     external fun nativeNoteOff(note: Int)
