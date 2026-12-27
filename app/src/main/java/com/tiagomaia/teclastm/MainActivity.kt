@@ -451,6 +451,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 Log.e("TECLAS-TM-Library", "Falha ao ler pasta SAF: $uri", error)
                 withContext(Dispatchers.Main) {
+                    libraryRefreshSignalState.intValue++
                     libraryImportStatusState.value = "Falha ao ler pasta: ${error.localizedMessage ?: error.javaClass.simpleName}"
                     libraryImportingState.value = false
                 }
