@@ -174,6 +174,8 @@ class MainActivity : ComponentActivity() {
     private val openPorts = mutableListOf<MidiOutputPort>()
     private var engineReady = false
     private var pendingPickLayer = 0
+    private val libraryImportingState = mutableStateOf(false)
+    private val libraryImportStatusState = mutableStateOf("")
     private var activeDownloadReceiver: BroadcastReceiver? = null
     private val layersState = mutableStateListOf<LayerUiState>()
     private val selectedLayerState = mutableIntStateOf(0)
@@ -584,8 +586,8 @@ class MainActivity : ComponentActivity() {
             var libraryPresetNames by remember { mutableStateOf<List<String>>(emptyList()) }
             var libraryPresetEntryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
-            var libraryImporting by remember { mutableStateOf(false) }
-            var libraryImportStatus by remember { mutableStateOf("") }
+            var libraryImporting by libraryImportingState
+            var libraryImportStatus by libraryImportStatusState
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var showArrangerSheet by remember { mutableStateOf(false) }
             var arrangerPlaying by remember { mutableStateOf(false) }
