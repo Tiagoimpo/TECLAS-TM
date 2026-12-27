@@ -61,6 +61,8 @@ fun ArrangerPanel(
     onPickDrumSound: () -> Unit,
     onPickBassSound: () -> Unit
 ) {
+    val editorMasks = if (state.customPatternEnabled) Triple(state.kickMask, state.snareMask, state.hatMask) else defaultDrumMasks(state.style)
+    val editorSteps = state.meterNumerator * 4
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -128,14 +130,14 @@ fun ArrangerPanel(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             )
-            DrumStepRow("BUMBO", state.kickMask, palette) { step ->
-                onDrumPatternChange(true, state.kickMask xor (1 shl step), state.snareMask, state.hatMask)
+            DrumStepRow("BUMBO", editorMasks.first, editorSteps, palette) { step ->
+                onDrumPatternChange(true, editorMasks.first xor (1 shl step), editorMasks.second, editorMasks.third)
             }
-            DrumStepRow("CAIXA", state.snareMask, palette) { step ->
-                onDrumPatternChange(true, state.kickMask, state.snareMask xor (1 shl step), state.hatMask)
+            DrumStepRow("CAIXA", editorMasks.second, editorSteps, palette) { step ->
+                onDrumPatternChange(true, editorMasks.first, editorMasks.second xor (1 shl step), editorMasks.third)
             }
-            DrumStepRow("CHIMBAL", state.hatMask, palette) { step ->
-                onDrumPatternChange(true, state.kickMask, state.snareMask, state.hatMask xor (1 shl step))
+            DrumStepRow("CHIMBAL", editorMasks.third, editorSteps, palette) { step ->
+                onDrumPatternChange(true, editorMasks.first, editorMasks.second, editorMasks.third xor (1 shl step))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 ArrangerButton("RESTAURAR PADRÃO DO ESTILO", palette, false) {
@@ -158,6 +160,7 @@ fun ArrangerPanel(
 private fun DrumStepRow(
     label: String,
     mask: Int,
+    stepCount: Int,
     palette: StagePalette,
     onToggle: (Int) -> Unit
 ) {
@@ -167,7 +170,7 @@ private fun DrumStepRow(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            (0 until 16).forEach { step ->
+            (0 until stepCount).forEach { step ->
                 val active = (mask and (1 shl step)) != 0
                 Column(
                     Modifier.width(23.dp).height(27.dp)
