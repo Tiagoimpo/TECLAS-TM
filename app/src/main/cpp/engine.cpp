@@ -260,6 +260,16 @@ public:
         }
     }
 
+    void setLiveGroup(int group) {
+        liveGroup_.store(group == 1 ? 1 : 0, std::memory_order_relaxed);
+    }
+
+    void setArrangerParts(int drumPart, int bassPart, bool active) {
+        arrangerDrumPart_.store(std::clamp(drumPart, 4, 11), std::memory_order_relaxed);
+        arrangerBassPart_.store(std::clamp(bassPart, 4, 11), std::memory_order_relaxed);
+        arrangerActive_.store(active, std::memory_order_release);
+    }
+
     void noteOn(int note, int velocity) {
         int velInt = std::clamp(velocity, 1, 127);
         float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
@@ -269,7 +279,13 @@ public:
         auto* v2Bridge = teclastm::v2::getActiveBridge();
 #endif
 
+        const int liveGroup = liveGroup_.load(std::memory_order_relaxed);
+        const bool arrangerActive = arrangerActive_.load(std::memory_order_acquire);
+        const int drumPart = arrangerDrumPart_.load(std::memory_order_relaxed);
+        const int bassPart = arrangerBassPart_.load(std::memory_order_relaxed);
         for (int i = 0; i < MAX_LAYERS; ++i) {
+            if ((liveGroup == 0 && i >= 4) || (liveGroup == 1 && i < 4)) continue;
+            if (arrangerActive && (i == drumPart || i == bassPart)) continue;
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
 #if defined(USE_FLUIDLITE)
             if (i == 0 && v2Bridge != nullptr) {
@@ -294,7 +310,13 @@ public:
 #if defined(USE_FLUIDLITE)
         auto* v2Bridge = teclastm::v2::getActiveBridge();
 #endif
+        const int liveGroup = liveGroup_.load(std::memory_order_relaxed);
+        const bool arrangerActive = arrangerActive_.load(std::memory_order_acquire);
+        const int drumPart = arrangerDrumPart_.load(std::memory_order_relaxed);
+        const int bassPart = arrangerBassPart_.load(std::memory_order_relaxed);
         for (int i = 0; i < MAX_LAYERS; ++i) {
+            if ((liveGroup == 0 && i >= 4) || (liveGroup == 1 && i < 4)) continue;
+            if (arrangerActive && (i == drumPart || i == bassPart)) continue;
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
 #if defined(USE_FLUIDLITE)
             if (i == 0 && v2Bridge != nullptr) {
@@ -313,6 +335,49 @@ public:
             }
 #endif
         }
+    }
+
+    // Aciona uma PART específica sem disparar as demais camadas do teclado.
+    // Usado pelo arranjador para separar bateria, baixo e futuros instrumentos.
+    void noteOnLayer(int layer, int note, int velocity) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        if (!layers_[layer].enabled.load(std::memory_order_relaxed)) return;
+        const int safeNote = std::clamp(note, 0, 127);
+        const int safeVelocity = std::clamp(velocity, 1, 127);
+        const float curved = velocityCurve(safeVelocity, velCurveMode_.load(std::memory_order_relaxed));
+        const int curvedVelocity = std::clamp(static_cast<int>(curved * 127.0f), 1, 127);
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+        if (layer == 0 && v2Bridge != nullptr) {
+            v2Bridge->noteOn(0, safeNote, curvedVelocity);
+            return;
+        }
+#endif
+        std::lock_guard<std::mutex> lock(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].synth) fluid_synth_noteon(layers_[layer].synth, 0, safeNote, curvedVelocity);
+#else
+        if (layers_[layer].font) tsf_note_on(layers_[layer].font, layers_[layer].presetIndex, safeNote, curved);
+#endif
+    }
+
+    void noteOffLayer(int layer, int note) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        // Sustain do teclado ao vivo não pode prolongar os gates do sequenciador.
+        const int safeNote = std::clamp(note, 0, 127);
+#if defined(USE_FLUIDLITE)
+        auto* v2Bridge = teclastm::v2::getActiveBridge();
+        if (layer == 0 && v2Bridge != nullptr) {
+            v2Bridge->noteOff(0, safeNote);
+            return;
+        }
+#endif
+        std::lock_guard<std::mutex> lock(layers_[layer].mtx);
+#if defined(USE_FLUIDSYNTH)
+        if (layers_[layer].synth) fluid_synth_noteoff(layers_[layer].synth, 0, safeNote);
+#else
+        if (layers_[layer].font) tsf_note_off(layers_[layer].font, layers_[layer].presetIndex, safeNote);
+#endif
     }
 
     int getPresetCount(int layer) {
@@ -785,6 +850,10 @@ private:
     std::atomic<float> modDepth_{0.0f};
     std::atomic<int> midiChannel_{-1};
     std::atomic<float> pitchBend_{0.0f};
+    std::atomic<int> liveGroup_{0}; // 0 = teclado principal; 1 = módulo/parts
+    std::atomic<int> arrangerDrumPart_{10};
+    std::atomic<int> arrangerBassPart_{11};
+    std::atomic<bool> arrangerActive_{false};
 };
 
 TeclasAudioEngine gEngine;
@@ -836,6 +905,20 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerEnabled(
 }
 
 JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLiveGroup(
+    JNIEnv*, jobject, jint group
+) {
+    gEngine.setLiveGroup(group);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetArrangerParts(
+    JNIEnv*, jobject, jint drumPart, jint bassPart, jboolean active
+) {
+    gEngine.setArrangerParts(drumPart, bassPart, active == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeSetSustain(
     JNIEnv*, jobject, jboolean down
 ) {
@@ -854,6 +937,20 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOff(
     JNIEnv*, jobject, jint note
 ) {
     gEngine.noteOff(note);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOnLayer(
+    JNIEnv*, jobject, jint layer, jint note, jint velocity
+) {
+    gEngine.noteOnLayer(layer, note, velocity);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeNoteOffLayer(
+    JNIEnv*, jobject, jint layer, jint note
+) {
+    gEngine.noteOffLayer(layer, note);
 }
 
 JNIEXPORT void JNICALL

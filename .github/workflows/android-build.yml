@@ -2,7 +2,7 @@ name: Build TECLAS-TM APK
 
 on:
   push:
-    branches: [ main, feat/engine-v2-clean ]
+    branches: [ main, feat/engine-v2-clean, feat/mixer-workstation-layout ]
   workflow_dispatch:
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
           else
             echo "INFO: FluidSynth nao encontrado; baixando TinySoundFont (tsf.h) como fallback"
             mkdir -p app/src/main/cpp/third_party
-            curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/master/tsf.h -o app/src/main/cpp/third_party/tsf.h
+            curl -fssL https://raw.githubusercontent.com/schellingb/TinySoundFont/main/tsf.h -o app/src/main/cpp/third_party/tsf.h
           fi
 
       - name: Decode keystore if configured

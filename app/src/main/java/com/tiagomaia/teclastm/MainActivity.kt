@@ -180,8 +180,27 @@ class MainActivity : ComponentActivity() {
     private val audioStatusState = mutableStateOf("Audio: iniciando")
     private val themeIdState = mutableStateOf(StageThemeId.NEON)
     private val audioMidiConfigState = mutableStateOf(AudioMidiConfig())
+    private val arrangerPlayingState = mutableStateOf(false)
+    private val arrangerChordLabelState = mutableStateOf("C")
+    private val arrangerHeldNotes = mutableSetOf<Int>()
+    private var arrangerDrumPartCache = 10
+    private var arrangerBassPartCache = 11
+    private lateinit var autoArranger: AutoArranger
     private val prefs by lazy {
         getSharedPreferences("teclas_tm_prefs", Context.MODE_PRIVATE)
+    }
+
+    private fun updateArrangerChord(note: Int, down: Boolean) {
+        val snapshot = synchronized(arrangerHeldNotes) {
+            if (down) arrangerHeldNotes.add(note) else arrangerHeldNotes.remove(note)
+            arrangerHeldNotes.toSet()
+        }
+        mainHandler.post {
+            if (::autoArranger.isInitialized) {
+                autoArranger.updateChord(snapshot)
+                arrangerChordLabelState.value = autoArranger.currentChordLabel()
+            }
+        }
     }
 
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
@@ -216,12 +235,19 @@ class MainActivity : ComponentActivity() {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     val vel = if (d2 == 0) 0 else applyVelocityCurve(d2, cfg.velocityCurve)
                     runCatching { nativePushMidi(status, note, vel) }
-                    if (vel == 0) nativeNoteOff(note) else nativeNoteOn(note, vel)
+                    if (vel == 0) {
+                        nativeNoteOff(note)
+                        updateArrangerChord(note, false)
+                    } else {
+                        nativeNoteOn(note, vel)
+                        updateArrangerChord(note, true)
+                    }
                 }
                 0x80 -> {
                     val note = (d1 + cfg.transposeSemitones).coerceIn(0, 127)
                     runCatching { nativePushMidi(status, note, 0) }
                     nativeNoteOff(note)
+                    updateArrangerChord(note, false)
                 }
                 0xE0 -> {
                     runCatching { nativePushMidi(status, d1, d2) }
@@ -410,6 +436,15 @@ class MainActivity : ComponentActivity() {
 
         val cfg = audioMidiConfigState.value
         engineReady = runCatching { nativeInitEngine() }.getOrDefault(false)
+        autoArranger = AutoArranger(
+            onNoteOn = { part, note, velocity -> runCatching { nativeNoteOnLayer(part, note, velocity) } },
+            onNoteOff = { part, note -> runCatching { nativeNoteOffLayer(part, note) } },
+            onPlaybackChanged = { playing ->
+                arrangerPlayingState.value = playing
+                nativeSetArrangerParts(arrangerDrumPartCache, arrangerBassPartCache, playing)
+            }
+        )
+        nativeSetLiveGroup(1)
         runCatching { restoreAudioSettings(velCurve = curveToNativeMode(cfg.velocityCurve)) }
         applyEngineConfig(cfg, reinitIfNeeded = false)
 
@@ -445,6 +480,34 @@ class MainActivity : ComponentActivity() {
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var moduleMasterVolume by remember { mutableStateOf(prefs.getFloat("module_master_vol", 0.9f).coerceIn(0f, 1f)) }
             var activeMainTab by remember { mutableIntStateOf(0) }
+            var arrangerState by remember {
+                val savedStyle = runCatching {
+                    ArrangerStyle.valueOf(prefs.getString("arranger_style", ArrangerStyle.POP.name) ?: ArrangerStyle.POP.name)
+                }.getOrDefault(ArrangerStyle.POP)
+                val savedDrumPart = prefs.getInt("arranger_drum_part", 10).coerceIn(4, 11)
+                val savedBassPart = prefs.getInt("arranger_bass_part", 11).coerceIn(4, 11).let {
+                    if (it == savedDrumPart) if (it == 11) 10 else it + 1 else it
+                }
+                arrangerDrumPartCache = savedDrumPart
+                arrangerBassPartCache = savedBassPart
+                mutableStateOf(
+                    ArrangerUiState(
+                        style = savedStyle,
+                        bpm = prefs.getInt("arranger_bpm", 110).coerceIn(40, 240),
+                        meterNumerator = prefs.getInt("arranger_beats_per_bar", 4).coerceIn(3, 4),
+                        customPatternEnabled = prefs.getBoolean("arranger_custom_pattern", false),
+                        kickMask = prefs.getInt("arranger_kick_mask", 0) and 0xFFFF,
+                        snareMask = prefs.getInt("arranger_snare_mask", 0) and 0xFFFF,
+                        hatMask = prefs.getInt("arranger_hat_mask", 0) and 0xFFFF,
+                        playing = arrangerPlayingState.value,
+                        drumPart = savedDrumPart,
+                        bassPart = savedBassPart,
+                        drumLevel = prefs.getFloat("arranger_drum_level", 1f).coerceIn(0f, 1f),
+                        bassLevel = prefs.getFloat("arranger_bass_level", 0.85f).coerceIn(0f, 1f),
+                        chordLabel = arrangerChordLabelState.value
+                    )
+                )
+            }
             var masterVolume by remember {
                 val v = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
                 masterVolumeCache = v
@@ -455,10 +518,54 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
             }
             var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
+            var secondKeyboardVisible by remember { mutableStateOf(prefs.getBoolean("second_keyboard_visible", false)) }
+            var moduleOctave by remember { mutableIntStateOf(prefs.getInt("module_octave", 0).coerceIn(-2, 2)) }
             var showKnobsRack by remember { mutableStateOf(true) }
             var visorStyle by remember {
                 val savedVisor = prefs.getString("visor_style", VisorStyle.OLED_PRO.name)
                 mutableStateOf(runCatching { VisorStyle.valueOf(savedVisor ?: "") }.getOrDefault(VisorStyle.OLED_PRO))
+            }
+
+            LaunchedEffect(
+                arrangerState.style, arrangerState.bpm, arrangerState.meterNumerator, arrangerState.drumPart, arrangerState.bassPart,
+                arrangerState.drumLevel, arrangerState.bassLevel,
+                arrangerState.customPatternEnabled, arrangerState.kickMask, arrangerState.snareMask, arrangerState.hatMask
+            ) {
+                arrangerDrumPartCache = arrangerState.drumPart
+                arrangerBassPartCache = arrangerState.bassPart
+                autoArranger.configure(
+                    tempo = arrangerState.bpm,
+                    rhythm = arrangerState.style,
+                    drums = arrangerState.drumPart,
+                    bass = arrangerState.bassPart,
+                    drumsLevel = arrangerState.drumLevel,
+                    bassLevelValue = arrangerState.bassLevel,
+                    meterNumerator = arrangerState.meterNumerator,
+                    customPatternEnabled = arrangerState.customPatternEnabled,
+                    kickMask = arrangerState.kickMask,
+                    snareMask = arrangerState.snareMask,
+                    hatMask = arrangerState.hatMask
+                )
+                prefs.edit()
+                    .putString("arranger_style", arrangerState.style.name)
+                     .putInt("arranger_bpm", arrangerState.bpm)
+                     .putInt("arranger_beats_per_bar", arrangerState.meterNumerator)
+                    .putBoolean("arranger_custom_pattern", arrangerState.customPatternEnabled)
+                    .putInt("arranger_kick_mask", arrangerState.kickMask)
+                    .putInt("arranger_snare_mask", arrangerState.snareMask)
+                    .putInt("arranger_hat_mask", arrangerState.hatMask)
+                    .putInt("arranger_drum_part", arrangerState.drumPart)
+                    .putInt("arranger_bass_part", arrangerState.bassPart)
+                    .putFloat("arranger_drum_level", arrangerState.drumLevel)
+                    .putFloat("arranger_bass_level", arrangerState.bassLevel)
+                    .apply()
+            }
+
+            LaunchedEffect(arrangerPlayingState.value, arrangerChordLabelState.value) {
+                arrangerState = arrangerState.copy(
+                    playing = arrangerPlayingState.value,
+                    chordLabel = arrangerChordLabelState.value
+                )
             }
 
             LaunchedEffect(Unit) {
@@ -651,11 +758,25 @@ class MainActivity : ComponentActivity() {
                         activeMainTab = activeMainTab,
                         onSelectMainTab = { tab ->
                             activeMainTab = tab
-                            selectedLayerState.intValue = if (tab == 0) 4 else 0
-                            val activeGroup = if (tab == 0) moduleLayersState else layersState
-                            val inactiveGroup = if (tab == 0) layersState else moduleLayersState
-                            inactiveGroup.forEach { nativeSetLayerEnabled(it.index, false) }
-                            activeGroup.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                            val useModule = tab != 1
+                            selectedLayerState.intValue = when (tab) {
+                                0 -> 4
+                                1 -> 0
+                                else -> arrangerState.drumPart
+                            }
+                            nativeSetLiveGroup(if (useModule) 1 else 0)
+                            if (tab == 1 && arrangerPlayingState.value) {
+                                layersState.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                                moduleLayersState.forEach { layer ->
+                                    val keepForArranger = layer.index == arrangerState.drumPart || layer.index == arrangerState.bassPart
+                                    nativeSetLayerEnabled(layer.index, keepForArranger)
+                                }
+                            } else {
+                                val activeGroup = if (useModule) moduleLayersState else layersState
+                                val inactiveGroup = if (useModule) layersState else moduleLayersState
+                                inactiveGroup.forEach { nativeSetLayerEnabled(it.index, false) }
+                                activeGroup.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                            }
                         },
                         moduleMasterVolume = moduleMasterVolume,
                         onModuleMasterVolumeChange = { vol ->
@@ -679,6 +800,16 @@ class MainActivity : ComponentActivity() {
                             prefs.edit().putString("kb_preset", preset.name).apply()
                         },
                         splitMode = splitMode,
+                        secondKeyboardVisible = secondKeyboardVisible,
+                        onToggleSecondKeyboard = {
+                            secondKeyboardVisible = !secondKeyboardVisible
+                            prefs.edit().putBoolean("second_keyboard_visible", secondKeyboardVisible).apply()
+                        },
+                        moduleOctave = moduleOctave,
+                        onChangeModuleOctave = { delta ->
+                            moduleOctave = (moduleOctave + delta).coerceIn(-2, 2)
+                            prefs.edit().putInt("module_octave", moduleOctave).apply()
+                        },
                         onToggleSplitMode = {
                             splitMode = !splitMode
                             prefs.edit().putBoolean("split_mode", splitMode).apply()
@@ -758,9 +889,62 @@ class MainActivity : ComponentActivity() {
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
                                 nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
+                                updateArrangerChord(transposed, true)
                             } else {
                                 nativeNoteOff(transposed)
+                                updateArrangerChord(transposed, false)
                             }
+                        },
+                        arrangerState = arrangerState,
+                        onArrangerStyleChange = { style -> arrangerState = arrangerState.copy(style = style) },
+                        onArrangerTempoChange = { bpm -> arrangerState = arrangerState.copy(bpm = bpm.coerceIn(40, 240)) },
+                        onArrangerMeterChange = { beats -> arrangerState = arrangerState.copy(meterNumerator = beats.coerceIn(3, 4)) },
+                        onArrangerDrumPatternChange = { enabled, kick, snare, hat ->
+                            arrangerState = arrangerState.copy(customPatternEnabled = enabled, kickMask = kick and 0xFFFF, snareMask = snare and 0xFFFF, hatMask = hat and 0xFFFF)
+                        },
+                        onArrangerStart = { withIntro ->
+                            nativeSetLayerEnabled(arrangerState.drumPart, true)
+                            nativeSetLayerEnabled(arrangerState.bassPart, true)
+                            autoArranger.configure(
+                                tempo = arrangerState.bpm, rhythm = arrangerState.style,
+                                drums = arrangerState.drumPart, bass = arrangerState.bassPart,
+                                drumsLevel = arrangerState.drumLevel, bassLevelValue = arrangerState.bassLevel,
+                                meterNumerator = arrangerState.meterNumerator,
+                                customPatternEnabled = arrangerState.customPatternEnabled,
+                                kickMask = arrangerState.kickMask,
+                                snareMask = arrangerState.snareMask,
+                                hatMask = arrangerState.hatMask
+                            )
+                            nativeSetArrangerParts(arrangerState.drumPart, arrangerState.bassPart, true)
+                            autoArranger.start(withIntro)
+                        },
+                        onArrangerStop = { autoArranger.stop() },
+                        onArrangerFill = { autoArranger.requestFill() },
+                        onArrangerVariation = { autoArranger.toggleVariation() },
+                        onArrangerEnding = { autoArranger.requestEnding() },
+                        onArrangerDrumPartChange = { part ->
+                            val bass = if (part == arrangerState.bassPart) if (part == 11) 10 else part + 1 else arrangerState.bassPart
+                            arrangerState = arrangerState.copy(drumPart = part, bassPart = bass)
+                            nativeSetLayerEnabled(part, true)
+                            nativeSetLayerEnabled(bass, true)
+                        },
+                        onArrangerBassPartChange = { part ->
+                            val drums = if (part == arrangerState.drumPart) if (part == 11) 10 else part + 1 else arrangerState.drumPart
+                            arrangerState = arrangerState.copy(bassPart = part, drumPart = drums)
+                            nativeSetLayerEnabled(part, true)
+                            nativeSetLayerEnabled(drums, true)
+                        },
+                        onArrangerDrumLevelChange = { level -> arrangerState = arrangerState.copy(drumLevel = level.coerceIn(0f, 1f)) },
+                        onArrangerBassLevelChange = { level -> arrangerState = arrangerState.copy(bassLevel = level.coerceIn(0f, 1f)) },
+                        onPickArrangerDrumSound = {
+                            selectedLayerState.intValue = arrangerState.drumPart
+                            pendingPickLayer = arrangerState.drumPart
+                            libraryLayer = arrangerState.drumPart
+                        },
+                        onPickArrangerBassSound = {
+                            selectedLayerState.intValue = arrangerState.bassPart
+                            pendingPickLayer = arrangerState.bassPart
+                            libraryLayer = arrangerState.bassPart
                         }
                     )
                 }
@@ -1087,6 +1271,8 @@ class MainActivity : ComponentActivity() {
             runCatching { unregisterReceiver(rec) }
             activeDownloadReceiver = null
         }
+        if (::autoArranger.isInitialized) autoArranger.close()
+        nativeSetArrangerParts(arrangerDrumPartCache, arrangerBassPartCache, false)
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
         closeMidiResources()
@@ -1110,9 +1296,13 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetCrossfadeSamples(samples: Int)
     external fun nativeSetReverbParams(roomSize: Float, damping: Float, wet: Float)
     external fun nativeSetLayerEnabled(layer: Int, enabled: Boolean)
+    external fun nativeSetLiveGroup(group: Int)
+    external fun nativeSetArrangerParts(drumPart: Int, bassPart: Int, active: Boolean)
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
     external fun nativeNoteOff(note: Int)
+    external fun nativeNoteOnLayer(layer: Int, note: Int, velocity: Int)
+    external fun nativeNoteOffLayer(layer: Int, note: Int)
     external fun nativeAllNotesOff()
     external fun nativeGetXRuns(): Int
     external fun nativeGetPresetCount(layer: Int): Int
@@ -1348,6 +1538,10 @@ private fun StageScreen(
     keyboardPreset: KeyboardPreset,
     onSelectKeyboardPreset: (KeyboardPreset) -> Unit,
     splitMode: Boolean,
+    secondKeyboardVisible: Boolean,
+    onToggleSecondKeyboard: () -> Unit,
+    moduleOctave: Int,
+    onChangeModuleOctave: (Int) -> Unit,
     onToggleSplitMode: () -> Unit,
     showKnobsRack: Boolean,
     onToggleKnobsRack: () -> Unit,
@@ -1361,9 +1555,25 @@ private fun StageScreen(
     onStepPreset: (Int, Int) -> Unit,
     onLearnLayerCc: (Int) -> Unit = {},
     onPanic: () -> Unit,
-    onTestNote: (Int, Boolean) -> Unit
+    onTestNote: (Int, Boolean) -> Unit,
+    arrangerState: ArrangerUiState,
+    onArrangerStyleChange: (ArrangerStyle) -> Unit,
+    onArrangerTempoChange: (Int) -> Unit,
+    onArrangerMeterChange: (Int) -> Unit,
+    onArrangerDrumPatternChange: (Boolean, Int, Int, Int) -> Unit,
+    onArrangerStart: (Boolean) -> Unit,
+    onArrangerStop: () -> Unit,
+    onArrangerFill: () -> Unit,
+    onArrangerVariation: () -> Unit,
+    onArrangerEnding: () -> Unit,
+    onArrangerDrumPartChange: (Int) -> Unit,
+    onArrangerBassPartChange: (Int) -> Unit,
+    onArrangerDrumLevelChange: (Float) -> Unit,
+    onArrangerBassLevelChange: (Float) -> Unit,
+    onPickArrangerDrumSound: () -> Unit,
+    onPickArrangerBassSound: () -> Unit
 ) {
-    val activeLayer = if (activeMainTab == 0) moduleLayers.getOrNull(selectedLayer - 4) ?: moduleLayers.firstOrNull() else layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+    val activeLayer = if (activeMainTab == 0 || activeMainTab == 2) moduleLayers.getOrNull(selectedLayer - 4) ?: moduleLayers.firstOrNull() else layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
 
     Column(
         modifier = Modifier
@@ -1378,6 +1588,7 @@ private fun StageScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniBtn("MÓDULO E FADER", palette, activeMainTab == 0) { onSelectMainTab(0) }
             MiniBtn("TECLADO", palette, activeMainTab == 1) { onSelectMainTab(1) }
+            MiniBtn("ARRANJADOR", palette, activeMainTab == 2) { onSelectMainTab(2) }
         }
         if (activeMainTab == 0) {
             ModuleFaderPanel(
@@ -1387,9 +1598,11 @@ private fun StageScreen(
                 onPickSf2 = onPickSf2, onStepPreset = onStepPreset, onLearnLayerCc = onLearnLayerCc,
                 onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic,
                 onOpenLibrary = onOpenLibrary, onOpenAudioMidi = onOpenAudioMidi,
-                keyboardPreset = keyboardPreset, splitMode = splitMode, onTestNote = onTestNote
+                keyboardPreset = keyboardPreset, splitMode = splitMode,
+                secondKeyboardVisible = secondKeyboardVisible, onToggleSecondKeyboard = onToggleSecondKeyboard,
+                moduleOctave = moduleOctave, onChangeModuleOctave = onChangeModuleOctave, onTestNote = onTestNote
             )
-        } else {
+        } else if (activeMainTab == 1) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1477,6 +1690,27 @@ private fun StageScreen(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1
         )
+        } else {
+            ArrangerPanel(
+                palette = palette,
+                state = arrangerState,
+                moduleLayers = moduleLayers,
+                onStyleChange = onArrangerStyleChange,
+                onTempoChange = onArrangerTempoChange,
+                onMeterChange = onArrangerMeterChange,
+                onDrumPatternChange = onArrangerDrumPatternChange,
+                onStart = onArrangerStart,
+                onStop = onArrangerStop,
+                onFill = onArrangerFill,
+                onVariation = onArrangerVariation,
+                onEnding = onArrangerEnding,
+                onDrumPartChange = onArrangerDrumPartChange,
+                onBassPartChange = onArrangerBassPartChange,
+                onDrumLevelChange = onArrangerDrumLevelChange,
+                onBassLevelChange = onArrangerBassLevelChange,
+                onPickDrumSound = onPickArrangerDrumSound,
+                onPickBassSound = onPickArrangerBassSound
+            )
         }
     }
 }
@@ -1489,43 +1723,81 @@ private fun ModuleFaderPanel(
     onPickSf2: (Int) -> Unit, onStepPreset: (Int, Int) -> Unit, onLearnLayerCc: (Int) -> Unit,
     onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit,
     onOpenLibrary: () -> Unit, onOpenAudioMidi: () -> Unit,
-    keyboardPreset: KeyboardPreset, splitMode: Boolean, onTestNote: (Int, Boolean) -> Unit
+    keyboardPreset: KeyboardPreset, splitMode: Boolean,
+    secondKeyboardVisible: Boolean, onToggleSecondKeyboard: () -> Unit,
+    moduleOctave: Int, onChangeModuleOctave: (Int) -> Unit, onTestNote: (Int, Boolean) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("8 PARTS INDEPENDENTES", color = palette.accent, fontWeight = FontWeight.ExtraBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("TECLADO • 8 PARTS + MASTER", color = palette.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                MiniBtn("2º TECLADO", palette, secondKeyboardVisible, onToggleSecondKeyboard)
+                MiniBtn("−", palette, moduleOctave > -2) { onChangeModuleOctave(-1) }
+                Text("${if (moduleOctave > 0) "+" else ""}${moduleOctave} OIT", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                MiniBtn("+", palette, moduleOctave < 2) { onChangeModuleOctave(1) }
                 MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
                 MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
                 MiniBtn("PANIC", palette, true, onPanic)
             }
         }
-        Row(Modifier.fillMaxWidth().weight(0.72f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            layers.forEach { layer ->
+        val shiftedNote: (Int, Boolean) -> Unit = { note, down ->
+            onTestNote((note + moduleOctave * 12).coerceIn(0, 127), down)
+        }
+        if (secondKeyboardVisible) {
+            Row(Modifier.fillMaxWidth().weight(0.27f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                TeclasPianoSection(
+                    palette = palette,
+                    onNoteOn = { note, _ -> shiftedNote(note, true) },
+                    onNoteOff = { note -> shiftedNote(note, false) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    startMidiNote = keyboardPreset.startNote,
+                    whiteKeyCount = keyboardPreset.whiteKeys,
+                    splitEnabled = splitMode
+                )
+                TeclasPianoSection(
+                    palette = palette,
+                    onNoteOn = { note, _ -> shiftedNote(note, true) },
+                    onNoteOff = { note -> shiftedNote(note, false) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    startMidiNote = keyboardPreset.startNote + 12,
+                    whiteKeyCount = keyboardPreset.whiteKeys,
+                    splitEnabled = splitMode
+                )
+            }
+        } else {
+            TeclasPianoSection(
+                palette = palette,
+                onNoteOn = { note, _ -> shiftedNote(note, true) },
+                onNoteOff = { note -> shiftedNote(note, false) },
+                modifier = Modifier.fillMaxWidth().weight(0.27f),
+                startMidiNote = keyboardPreset.startNote,
+                whiteKeyCount = keyboardPreset.whiteKeys,
+                splitEnabled = splitMode
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().weight(0.73f),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            layers.take(8).forEach { layer ->
                 val idx = layer.index
                 MixerChannelColumn(
                     layer = layer, ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
                     isSelected = idx == selectedLayer, palette = palette,
-                    modifier = Modifier.width(104.dp).fillMaxHeight(),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onSelect = { onSelectLayer(idx) }, onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
                     visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
                     onLearnCc = { onLearnLayerCc(idx) },
-                    channelTitle = "PART ${(idx - 3).toString().padStart(2, '0')}"
+                    channelTitle = "CH${(idx - 3).toString().padStart(1, '0')}"
                 )
             }
-            MasterFaderColumn(value = masterVolume, palette = palette, modifier = Modifier.width(76.dp).fillMaxHeight(), onValueChange = onMasterVolumeChange)
+            MasterFaderColumn(
+                value = masterVolume, palette = palette,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onValueChange = onMasterVolumeChange
+            )
         }
-        Text("Cada PART possui timbre, volume, mute e biblioteca SF2 próprios.", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
-        TeclasPianoSection(
-            palette = palette,
-            onNoteOn = { note, _ -> onTestNote(note, true) },
-            onNoteOff = { note -> onTestNote(note, false) },
-            modifier = Modifier.fillMaxWidth().weight(0.24f),
-            startMidiNote = keyboardPreset.startNote,
-            whiteKeyCount = keyboardPreset.whiteKeys,
-            splitEnabled = splitMode
-        )
     }
 }
 
@@ -1687,38 +1959,41 @@ private fun MixerChannelColumn(
     channelTitle: String? = null
 ) {
     val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
+    val hasSound = layer.presetCount > 0 || layer.sf2Path != null
+    val timbre = layer.presetName.lowercase()
+    val categoryIcon = when {
+        !hasSound -> "—"
+        "piano" in timbre || "keys" in timbre -> "♫"
+        "guitar" in timbre || "viol" in timbre -> "♬"
+        "organ" in timbre -> "▥"
+        "pad" in timbre || "synth" in timbre -> "◉"
+        "string" in timbre || "orchestra" in timbre -> "≋"
+        else -> "♪"
+    }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) palette.surfaceAlt else palette.surface)
-            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (isSelected) Color(0xFF252D34) else Color(0xFF1E242B))
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(9.dp))
             .clickable { onSelect() }
-            .padding(8.dp),
+            .padding(horizontal = 3.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.SpaceEvenly
     ) {
         Text(
-            channelTitle ?: "L${layer.index + 1}",
-            color = if (isSelected) palette.accent else palette.textPrimary,
-            fontWeight = FontWeight.ExtraBold
+            channelTitle ?: "CH${layer.index + 1}",
+            color = if (isSelected) Color(0xFF25B8E6) else palette.textPrimary,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 10.sp,
+            maxLines = 1,
+            softWrap = false
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (layer.enabled) palette.accentSecondary.copy(alpha = 0.25f) else palette.bg)
-                .border(1.dp, if (layer.enabled) palette.accentSecondary else palette.border, RoundedCornerShape(6.dp))
-                .clickable { onToggle() }
-                .padding(vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (layer.enabled) "ON" else "MUTE",
-                color = if (layer.enabled) palette.accentSecondary else palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        Text(
+            categoryIcon,
+            color = if (hasSound) Color(0xFF19C37D) else palette.textMuted.copy(alpha = 0.55f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
         ChannelOledVisor(
             layer = layer,
             ccNumber = ccNumber,
@@ -1727,23 +2002,100 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
-            modifier = Modifier.fillMaxWidth().height(54.dp)
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+        CompactVolumeKnob(
+            value = layer.volume,
+            enabled = layer.enabled,
+            onChange = onVolume
+        )
+        Text(
+            "${(layer.volume.coerceIn(0f, 1f) * 100).toInt()}%",
+            color = Color(0xFF19C37D),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            MiniBtn("−", palette, layer.presetCount > 0) { onStepPreset(-1) }
             MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
         }
+        MiniBtn("SF2", palette, true, onPickSf2)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.accent.copy(alpha = 0.2f))
-                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
-                .clickable { onPickSf2() }
-                .padding(vertical = 6.dp),
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (layer.enabled) Color(0xFF12372B) else Color(0xFF30363D))
+                .border(1.dp, if (layer.enabled) Color(0xFF19C37D) else palette.border, RoundedCornerShape(5.dp))
+                .clickable { onToggle() }
+                .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("SF2", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            Text(
+                if (layer.enabled) "ON" else "MUTE",
+                color = if (layer.enabled) Color(0xFF19C37D) else palette.textMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactVolumeKnob(
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit
+) {
+    val current = value.coerceIn(0f, 1f)
+    val led = if (enabled) Color(0xFF19C37D) else Color(0xFF46515A)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.pointerInput(enabled, current) {
+            detectVerticalDragGestures { change, dragAmount ->
+                change.consume()
+                onChange((current - dragAmount / 105f).coerceIn(0f, 1f))
+            }
+        }
+    ) {
+        Canvas(Modifier.size(42.dp)) {
+            val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(Color(0xFF11171C), radius = size.minDimension * 0.46f)
+            drawCircle(Color(0xFF303A42), radius = size.minDimension * 0.39f)
+            drawArc(
+                color = Color(0xFF46515A),
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                style = stroke
+            )
+            drawArc(
+                color = led,
+                startAngle = 135f,
+                sweepAngle = 270f * current,
+                useCenter = false,
+                style = stroke
+            )
+            for (i in 0..10) {
+                val angle = Math.toRadians((135f + i * 27f).toDouble())
+                val r1 = size.minDimension * 0.47f
+                val r2 = size.minDimension * 0.42f
+                drawLine(
+                    color = Color(0xFF9AA5AD).copy(alpha = 0.75f),
+                    start = Offset(center.x + kotlin.math.cos(angle).toFloat() * r1, center.y + kotlin.math.sin(angle).toFloat() * r1),
+                    end = Offset(center.x + kotlin.math.cos(angle).toFloat() * r2, center.y + kotlin.math.sin(angle).toFloat() * r2),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+            }
+            val angle = Math.toRadians((135f + 270f * current).toDouble())
+            val radius = size.minDimension * 0.27f
+            drawLine(
+                color = Color.White,
+                start = center,
+                end = Offset(center.x + kotlin.math.cos(angle).toFloat() * radius, center.y + kotlin.math.sin(angle).toFloat() * radius),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
         }
     }
 }
