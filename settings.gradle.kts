@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TECLAS-TM"
+rootProject.name = "Piano Sf2 TM"
 include(":app")
