@@ -1736,7 +1736,7 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
-            modifier = Modifier.fillMaxWidth().height(34.dp)
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         )
         CompactVolumeKnob(
             value = layer.volume,
