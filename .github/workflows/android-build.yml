@@ -69,6 +69,26 @@ jobs:
           test -n "$GEMINI_API_KEY"
           echo "GEMINI_API_KEY carregada com sucesso"
 
+      - name: Install compact factory GM SoundFont asset
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/soundfonts
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/craffel/pretty-midi/main/pretty_midi/TimGM6mb.sf2 \
+            -o app/src/main/assets/soundfonts/TimGM6mb.sf2
+          test "$(stat -c%s app/src/main/assets/soundfonts/TimGM6mb.sf2)" -gt 1000000
+          test "$(head -c 4 app/src/main/assets/soundfonts/TimGM6mb.sf2)" = "RIFF"
+          cat > app/src/main/assets/soundfonts/README.txt <<'EOF'
+          Factory GM bank: TimGM6mb.sf2
+          Author: Tim Brechbill
+          Size: approximately 5.7 MB
+          License: GNU General Public License version 2 (GPL-2.0).
+          Source: https://github.com/craffel/pretty-midi/blob/main/pretty_midi/TimGM6mb.sf2
+          This compact GM SoundFont includes melodic GM programs and a standard drum kit.
+          EOF
+          curl -fL --retry 3 https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt \
+            -o app/src/main/assets/soundfonts/LICENSE-GPL-2.0.txt
+
       - name: Build Debug APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
