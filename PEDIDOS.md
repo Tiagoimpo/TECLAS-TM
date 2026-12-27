@@ -106,3 +106,19 @@
 - Arquivos alterados: `app/src/main/java/com/tiagomaia/teclastm/SoundFontLibrarySheet.kt`.
 - Validação: aguardando compilação Android via GitHub Actions; validação visual em aparelho em retrato/paisagem ainda pendente.
 - Status: **Implementado no código — aguardando build verde e teste visual físico.**
+
+
+## 006 — Importação SAF de pasta/arquivo com progresso na Biblioteca
+- Data: 27/12/2026
+- Resumo: corrigir ARQUIVO e PASTA para persistir permissões SAF, importar SF2/WAV, varrer subpastas recursivamente, indexar os arquivos na lista unificada e exibir progresso/resultado imediato, com erros claros e Logcat.
+- Implementado no código:
+  - PASTA abre `OpenDocumentTree`, persiste `FLAG_GRANT_READ_URI_PERMISSION` com `takePersistableUriPermission` e percorre recursivamente `DocumentFile.fromTreeUri(...).listFiles()`.
+  - ARQUIVO usa `OpenDocument` e também persiste a permissão antes da leitura.
+  - SF2 e WAV válidos são copiados para armazenamento privado do app e registrados na lista unificada; o índice valida RIFF/SF2 e RIFF/WAVE.
+  - Varredura ocorre em `Dispatchers.IO`; estado observável apresenta indicador, contador de arquivos e resultado; atualização da lista é disparada imediatamente no Compose.
+  - Falhas de permissão/leitura/importação são registradas com `Log.e` e exibidas na Biblioteca.
+  - Dependência AndroidX DocumentFile adicionada.
+- Limitação funcional explicitada na UI: arquivos WAV são importados e indexados, mas o motor atual não possui reprodução WAV; carregamento/ativação de timbre continua disponível para SF2. Não declarar WAV como reproduzível até integrar um sampler WAV real.
+- Arquivos alterados: `MainActivity.kt`, `SoundFontLibrary.kt`, `SoundFontLibrarySheet.kt`, `app/build.gradle.kts`.
+- Validação: aguardando GitHub Actions; teste físico com pasta SAF contendo arquivos em subpastas e importação individual ainda pendentes.
+- Status: **Implementado no código — aguardando build verde e teste físico.**
