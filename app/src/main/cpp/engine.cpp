@@ -354,6 +354,8 @@ public:
     }
 
     void allNotesOff() {
+        arrangerPlaying_.store(false, std::memory_order_release);
+        arrangerStopPending_.store(true, std::memory_order_release);
 #if !defined(USE_FLUIDSYNTH)
         if (auto* bridge = teclastm::v2::getActiveBridge()) bridge->allNotesOff();
 #endif
@@ -380,16 +382,7 @@ public:
         arrangerBassLock_.store(bassLock, std::memory_order_relaxed);
         if (!playing) {
             arrangerPlaying_.store(false, std::memory_order_release);
-#if !defined(USE_FLUIDSYNTH)
-            if (auto* bridge = teclastm::v2::getActiveBridge()) {
-                bridge->allNotesOff(1);
-                bridge->allNotesOff(2);
-                bridge->allNotesOff(9);
-            }
-#endif
-            arrangerActiveBass_ = -1;
-            arrangerActiveChordCount_ = 0;
-            arrangerActiveDrumCount_ = 0;
+            arrangerStopPending_.store(true, std::memory_order_release);
             return;
         }
         arrangerFramesToTick_ = 0;
@@ -403,7 +396,7 @@ public:
     }
 
     int getArrangerStep() const {
-        return arrangerStepIndex_;
+        return arrangerStepIndex_.load(std::memory_order_relaxed);
     }
 
     void setArrangerChord(int rootMidi, int bassMidi, int quality) {
@@ -414,9 +407,18 @@ public:
 
     void processArranger(int frames) {
 #if !defined(USE_FLUIDSYNTH)
-        if (!arrangerPlaying_.load(std::memory_order_acquire)) return;
         auto* bridge = teclastm::v2::getActiveBridge();
-        if (!bridge) return;
+        if (arrangerStopPending_.exchange(false, std::memory_order_acq_rel)) {
+            if (bridge) {
+                bridge->allNotesOff(1);
+                bridge->allNotesOff(2);
+                bridge->allNotesOff(9);
+            }
+            arrangerActiveBass_ = -1;
+            arrangerActiveChordCount_ = 0;
+            arrangerActiveDrumCount_ = 0;
+        }
+        if (!arrangerPlaying_.load(std::memory_order_acquire) || !bridge) return;
         const int bpm = arrangerBpm_.load(std::memory_order_relaxed);
         const int style = arrangerStyle_.load(std::memory_order_relaxed);
         const int section = arrangerSection_.load(std::memory_order_relaxed);
@@ -920,6 +922,7 @@ private:
     float compEnv_ = 0.0f;
 
     std::atomic<bool> arrangerPlaying_{false};
+    std::atomic<bool> arrangerStopPending_{false};
     std::atomic<int> arrangerBpm_{72};
     std::atomic<int> arrangerStyle_{0};
     std::atomic<int> arrangerSection_{0};
@@ -930,7 +933,7 @@ private:
     std::atomic<int> arrangerBassMidi_{48};
     std::atomic<int> arrangerChordQuality_{0};
     float arrangerFramesToTick_ = 0.0f;
-    int arrangerStepIndex_ = 0;
+    std::atomic<int> arrangerStepIndex_{0};
     std::atomic<int> arrangerBar_{0};
     int arrangerActiveBass_ = -1;
     int arrangerActiveChord_[4]{};
