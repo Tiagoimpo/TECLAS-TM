@@ -49,6 +49,7 @@ struct LayerSlot {
 #endif
     int presetIndex = 0;
     std::atomic<float> volume{0.85f};
+    std::atomic<float> pan{0.5f};
     std::atomic<bool> enabled{true};
     std::atomic<bool> sustain{false};
 };
@@ -240,6 +241,11 @@ public:
     void setLayerVolume(int layer, float vol01) {
         if (layer < 0 || layer >= MAX_LAYERS) return;
         layers_[layer].volume.store(std::clamp(vol01, 0.0f, 1.0f), std::memory_order_relaxed);
+    }
+
+    void setLayerPan(int layer, float pan) {
+        if (layer < 0 || layer >= MAX_LAYERS) return;
+        layers_[layer].pan.store(std::clamp(pan, 0.0f, 1.0f), std::memory_order_relaxed);
     }
 
     void setLayerEnabled(int layer, bool enabled) {
@@ -584,6 +590,9 @@ public:
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             float vol = layers_[i].volume.load(std::memory_order_relaxed);
             if (vol <= 0.0001f) continue;
+            const float pan = layers_[i].pan.load(std::memory_order_relaxed);
+            const float panL = pan < 0.5f ? 1.0f : 2.0f * (1.0f - pan);
+            const float panR = pan > 0.5f ? 1.0f : 2.0f * pan;
 
             std::unique_lock<std::mutex> l(layers_[i].mtx, std::try_to_lock);
             if (!l.owns_lock()) continue;
@@ -602,8 +611,9 @@ public:
             }
 #endif
 
-            for (int s = 0; s < totalSamples; ++s) {
-                out[s] += scratch_[s] * vol;
+            for (int s = 0; s < totalSamples; s += 2) {
+                out[s] += scratch_[s] * vol * panL;
+                out[s + 1] += scratch_[s + 1] * vol * panR;
             }
         }
 
@@ -1025,6 +1035,13 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerPreset(
     JNIEnv*, jobject, jint layer, jint presetIndex
 ) {
     gEngine.setLayerPreset(layer, presetIndex);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerPan(
+    JNIEnv*, jobject, jint layer, jfloat pan
+) {
+    gEngine.setLayerPan(layer, pan);
 }
 
 JNIEXPORT void JNICALL
