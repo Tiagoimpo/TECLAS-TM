@@ -363,7 +363,7 @@ public:
 
     void noteOffLayer(int layer, int note) {
         if (layer < 0 || layer >= MAX_LAYERS) return;
-        if (layers_[layer].sustain.load(std::memory_order_relaxed)) return;
+        // Sustain do teclado ao vivo não pode prolongar os gates do sequenciador.
         const int safeNote = std::clamp(note, 0, 127);
 #if defined(USE_FLUIDLITE)
         auto* v2Bridge = teclastm::v2::getActiveBridge();
