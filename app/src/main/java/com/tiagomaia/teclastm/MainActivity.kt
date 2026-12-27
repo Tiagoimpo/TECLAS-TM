@@ -213,7 +213,10 @@ class MainActivity : ComponentActivity() {
                 Pair(setOf(0, 4, 7), 0), Pair(setOf(0, 3, 7), 1),
                 Pair(setOf(0, 2, 7), 2), Pair(setOf(0, 5, 7), 3),
                 Pair(setOf(0, 3, 6), 4), Pair(setOf(0, 4, 8), 5),
-                Pair(setOf(0, 4, 7, 10), 6), Pair(setOf(0, 4, 7, 11), 7)
+                Pair(setOf(0, 4, 7, 10), 6), Pair(setOf(0, 4, 7, 11), 7),
+                Pair(setOf(0, 3, 7, 10), 8), Pair(setOf(0, 3, 7, 11), 9),
+                Pair(setOf(0, 3, 6, 10), 10), Pair(setOf(0, 3, 6, 9), 11),
+                Pair(setOf(0, 4, 7, 9), 12), Pair(setOf(0, 3, 7, 9), 13)
             )
             var found: Pair<Int, Int>? = null
             for (candidate in held) {
@@ -226,7 +229,8 @@ class MainActivity : ComponentActivity() {
             val root = found?.first ?: bass
             val quality = found?.second ?: 0
             val suffix = when (quality) {
-                1 -> "m"; 2 -> "sus2"; 3 -> "sus4"; 4 -> "dim"; 5 -> "aug"; 6 -> "7"; 7 -> "maj7"; else -> ""
+                1 -> "m"; 2 -> "sus2"; 3 -> "sus4"; 4 -> "dim"; 5 -> "aug"; 6 -> "7"; 7 -> "maj7";
+                8 -> "m7"; 9 -> "mMaj7"; 10 -> "m7b5"; 11 -> "dim7"; 12 -> "6"; 13 -> "m6"; else -> ""
             }
             val inversion = if (bass % 12 != root % 12) "/${noteNames[bass % 12]}" else ""
             liveChordLabelState.value = noteNames[root % 12] + suffix + inversion
