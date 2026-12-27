@@ -371,6 +371,130 @@ public:
         }
     }
 
+    void configureArranger(bool playing, int bpm, int style, int section, int density, int loopBars, bool bassLock) {
+        arrangerBpm_.store(std::clamp(bpm, 45, 180), std::memory_order_relaxed);
+        arrangerStyle_.store(std::clamp(style, 0, 4), std::memory_order_relaxed);
+        arrangerSection_.store(std::clamp(section, 0, 7), std::memory_order_relaxed);
+        arrangerDensity_.store(std::clamp(density, 0, 100), std::memory_order_relaxed);
+        arrangerLoopBars_.store(std::clamp(loopBars, 1, 8), std::memory_order_relaxed);
+        arrangerBassLock_.store(bassLock, std::memory_order_relaxed);
+        if (!playing) {
+            arrangerPlaying_.store(false, std::memory_order_release);
+#if !defined(USE_FLUIDSYNTH)
+            if (auto* bridge = teclastm::v2::getActiveBridge()) {
+                bridge->allNotesOff(1);
+                bridge->allNotesOff(2);
+                bridge->allNotesOff(9);
+            }
+#endif
+            arrangerActiveBass_ = -1;
+            arrangerActiveChordCount_ = 0;
+            arrangerActiveDrumCount_ = 0;
+            return;
+        }
+        arrangerFramesToTick_ = 0;
+        arrangerStep_ = 0;
+        arrangerBar_ = 0;
+        arrangerPlaying_.store(true, std::memory_order_release);
+    }
+
+    void setArrangerChord(int rootMidi, int bassMidi, int quality) {
+        arrangerRootMidi_.store(std::clamp(rootMidi, 0, 127), std::memory_order_relaxed);
+        arrangerBassMidi_.store(std::clamp(bassMidi, 0, 127), std::memory_order_relaxed);
+        arrangerChordQuality_.store(std::clamp(quality, 0, 7), std::memory_order_relaxed);
+    }
+
+    void processArranger(int frames) {
+#if !defined(USE_FLUIDSYNTH)
+        if (!arrangerPlaying_.load(std::memory_order_acquire)) return;
+        auto* bridge = teclastm::v2::getActiveBridge();
+        if (!bridge) return;
+        const int bpm = arrangerBpm_.load(std::memory_order_relaxed);
+        const int style = arrangerStyle_.load(std::memory_order_relaxed);
+        const int section = arrangerSection_.load(std::memory_order_relaxed);
+        const int density = arrangerDensity_.load(std::memory_order_relaxed);
+        const int stepsPerBar = style == 1 ? 6 : 8;
+        const float framesPerStep = static_cast<float>(sampleRate_) * 30.0f / static_cast<float>(bpm);
+        arrangerFramesToTick_ -= static_cast<float>(frames);
+        while (arrangerFramesToTick_ <= 0.0f && arrangerPlaying_.load(std::memory_order_relaxed)) {
+            arrangerFramesToTick_ += std::max(1.0f, framesPerStep);
+            arrangerStep();
+            arrangerStepIndex_++;
+            if (arrangerStepIndex_ >= stepsPerBar) {
+                arrangerStepIndex_ = 0;
+                arrangerBar_++;
+                const int loopBars = arrangerLoopBars_.load(std::memory_order_relaxed);
+                if (arrangerBar_ >= loopBars) arrangerBar_ = 0;
+            }
+        }
+#else
+        (void)frames;
+#endif
+    }
+
+    void arrangerStep() {
+#if !defined(USE_FLUIDSYNTH)
+        auto* bridge = teclastm::v2::getActiveBridge();
+        if (!bridge) return;
+        if (arrangerActiveBass_ >= 0) bridge->noteOff(1, arrangerActiveBass_);
+        for (int i = 0; i < arrangerActiveChordCount_; ++i) bridge->noteOff(2, arrangerActiveChord_[i]);
+        for (int i = 0; i < arrangerActiveDrumCount_; ++i) bridge->noteOff(9, arrangerActiveDrum_[i]);
+        arrangerActiveBass_ = -1;
+        arrangerActiveChordCount_ = 0;
+        arrangerActiveDrumCount_ = 0;
+
+        const int step = arrangerStepIndex_;
+        const int style = arrangerStyle_.load(std::memory_order_relaxed);
+        const int section = arrangerSection_.load(std::memory_order_relaxed);
+        const int density = arrangerDensity_.load(std::memory_order_relaxed);
+        const int rootMidi = arrangerRootMidi_.load(std::memory_order_relaxed);
+        const int bassMidi = arrangerBassLock_.load(std::memory_order_relaxed)
+            ? arrangerBassMidi_.load(std::memory_order_relaxed)
+            : rootMidi - 12;
+        const int vel = std::clamp(48 + density * 65 / 100, 1, 120);
+        const bool sixEight = style == 1;
+        const int stepsPerBar = sixEight ? 6 : 8;
+        const bool fill = section == 4 || section == 5;
+        const bool breakPart = section == 6;
+        if (breakPart) return;
+
+        const bool kick = step == 0 || (!sixEight && step == 4) || (fill && (step == 3 || step == 7));
+        const bool snare = sixEight ? step == 3 : (step == 2 || step == 6);
+        const bool hat = density > 8 && (step % (density > 65 ? 1 : 2) == 0);
+        if (kick) {
+            bridge->noteOn(9, 36, vel);
+            arrangerActiveDrum_[arrangerActiveDrumCount_++] = 36;
+        }
+        if (snare) {
+            bridge->noteOn(9, style == 3 ? 39 : 38, std::min(127, vel + 5));
+            arrangerActiveDrum_[arrangerActiveDrumCount_++] = style == 3 ? 39 : 38;
+        }
+        if (hat && arrangerActiveDrumCount_ < 4) {
+            bridge->noteOn(9, 42, std::max(1, vel - 18));
+            arrangerActiveDrum_[arrangerActiveDrumCount_++] = 42;
+        }
+
+        const int bassStride = (style == 1) ? 3 : 2;
+        if (step % bassStride == 0 || fill) {
+            const int note = std::clamp(bassMidi, 28, 60);
+            bridge->noteOn(1, note, vel);
+            arrangerActiveBass_ = note;
+        }
+        const bool chordHit = (step == 0) || (style == 3 && step == stepsPerBar / 2) || fill;
+        if (chordHit && density > 12) {
+            const int quality = arrangerChordQuality_.load(std::memory_order_relaxed);
+            const int third = (quality == 1 || quality == 3 || quality == 5) ? 3 : (quality == 6 ? 2 : 4);
+            const int fifth = quality == 4 ? 6 : 7;
+            const int base = std::clamp(rootMidi + 12, 48, 76);
+            const int notes[3] = {base, std::min(127, base + third), std::min(127, base + fifth)};
+            for (int i = 0; i < 3; ++i) {
+                bridge->noteOn(2, notes[i], std::max(1, vel - 12));
+                arrangerActiveChord_[arrangerActiveChordCount_++] = notes[i];
+            }
+        }
+#endif
+    }
+
     bool pushMidi(uint8_t status, uint8_t d1, uint8_t d2) {
         uint32_t h = midiHead_.load(std::memory_order_relaxed);
         uint32_t next = (h + 1) % MIDI_RING_SIZE;
@@ -437,6 +561,7 @@ public:
         std::fill(out, out + totalSamples, 0.0f);
 
         drainMidiQueue();
+        processArranger(numFrames);
 
         // The real-time callback must never grow a container or allocate memory.
         // 8192 interleaved samples cover up to 4096 stereo frames; oversized
@@ -786,6 +911,25 @@ private:
     std::atomic<float> compGain_{1.0f};
     float compEnv_ = 0.0f;
 
+    std::atomic<bool> arrangerPlaying_{false};
+    std::atomic<int> arrangerBpm_{72};
+    std::atomic<int> arrangerStyle_{0};
+    std::atomic<int> arrangerSection_{0};
+    std::atomic<int> arrangerDensity_{55};
+    std::atomic<int> arrangerLoopBars_{4};
+    std::atomic<bool> arrangerBassLock_{true};
+    std::atomic<int> arrangerRootMidi_{60};
+    std::atomic<int> arrangerBassMidi_{48};
+    std::atomic<int> arrangerChordQuality_{0};
+    float arrangerFramesToTick_ = 0.0f;
+    int arrangerStepIndex_ = 0;
+    int arrangerBar_ = 0;
+    int arrangerActiveBass_ = -1;
+    int arrangerActiveChord_[4]{};
+    int arrangerActiveChordCount_ = 0;
+    int arrangerActiveDrum_[4]{};
+    int arrangerActiveDrumCount_ = 0;
+
     MidiEvent midiRing_[MIDI_RING_SIZE]{};
     std::atomic<uint32_t> midiHead_{0};
     std::atomic<uint32_t> midiTail_{0};
@@ -801,6 +945,21 @@ TeclasAudioEngine gEngine;
 } // namespace
 
 extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeConfigureArranger(
+    JNIEnv*, jobject, jboolean playing, jint bpm, jint style, jint section,
+    jint density, jint loopBars, jboolean bassLock
+) {
+    gEngine.configureArranger(playing == JNI_TRUE, bpm, style, section, density, loopBars, bassLock == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeSetArrangerChord(
+    JNIEnv*, jobject, jint rootMidi, jint bassMidi, jint quality
+) {
+    gEngine.setArrangerChord(rootMidi, bassMidi, quality);
+}
 
 JNIEXPORT jboolean JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeInitEngine(JNIEnv*, jobject) {
