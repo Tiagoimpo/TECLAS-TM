@@ -125,60 +125,115 @@ class SoundFontLibrary(private val context: Context) {
      * Files are copied into app-private storage so the unified library remains usable
      * after the picker closes and across process restarts.
      */
-    fun importFromTreeUri(treeUri: Uri, onProgress: (Int) -> Unit = {}): Int {
+    data class TreeImportResult(
+        val imported: Int,
+        val discovered: Int,
+        val failures: List<String>
+    )
+
+    fun importFromTreeUri(treeUri: Uri, onProgress: (Int) -> Unit = {}): TreeImportResult {
         val root = DocumentFile.fromTreeUri(context, treeUri)
             ?: throw IllegalStateException("O Android não conseguiu abrir a pasta selecionada.")
         if (!root.isDirectory || !root.canRead()) {
             throw SecurityException("A pasta selecionada não permite leitura.")
         }
+
         var imported = 0
         var discovered = 0
+        val failures = mutableListOf<String>()
         val visited = HashSet<String>()
+
         fun walk(directory: DocumentFile) {
             val key = directory.uri.toString()
             if (!visited.add(key)) return
-            val children = directory.listFiles()
+            val children = try {
+                directory.listFiles()
+            } catch (error: Exception) {
+                Log.e("TECLAS-TM-Library", "Falha ao listar diretório SAF: $key", error)
+                failures += "Não foi possível ler ${directory.name ?: "uma subpasta"}"
+                return
+            }
+
             children.forEach { child ->
                 if (child.isDirectory) {
                     walk(child)
                 } else if (child.isFile) {
                     val name = child.name ?: return@forEach
-                    val ext = name.substringAfterLast('.', "").lowercase()
-                    if (ext == "sf2" || ext == "wav") {
-                        discovered++
-                        onProgress(discovered)
-                        try {
-                            val safeName = sanitizeMediaName(name, ext)
-                            val temp = File(storageDir, "tree_${System.nanoTime()}_$safeName.tmp")
-                            val copied = context.contentResolver.openInputStream(child.uri)?.use { input ->
-                                FileOutputStream(temp, false).use { output -> input.copyTo(output) }
-                            } ?: throw IllegalStateException("Não foi possível abrir $name")
-                            if (copied <= 0L || !isValidLibraryFile(temp, ext)) {
-                                temp.delete()
-                                throw IllegalArgumentException("Arquivo inválido ou corrompido: $name")
-                            }
-                            val destination = uniqueMediaDestFile(safeName, copied)
-                            if (destination.exists() && isValidLibraryFile(destination, ext)) {
-                                temp.delete()
-                            } else {
-                                if (destination.exists()) destination.delete()
-                                if (!temp.renameTo(destination)) {
-                                    temp.copyTo(destination, overwrite = true)
-                                    temp.delete()
-                                }
-                            }
-                            if (registerMediaFile(destination) != null) imported++
-                        } catch (error: Exception) {
-                            Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: ${child.uri} ($name)", error)
-                            throw IllegalStateException("Falha ao importar $name: ${error.localizedMessage ?: error.javaClass.simpleName}", error)
+                    val extension = name.substringAfterLast('.', "").lowercase()
+                    if (extension != "sf2" && extension != "wav") return@forEach
+
+                    discovered++
+                    onProgress(discovered)
+                    var temp: File? = null
+                    try {
+                        val safeName = sanitizeMediaName(name, extension)
+                        temp = File(storageDir, "tree_${System.nanoTime()}_${safeName}.tmp")
+                        val copied = context.contentResolver.openInputStream(child.uri)?.use { input ->
+                            FileOutputStream(temp, false).use { output -> input.copyTo(output) }
+                        } ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo.")
+
+                        if (copied <= 0L || !isValidLibraryFile(temp, extension)) {
+                            throw IllegalArgumentException("Arquivo vazio ou inválido.")
                         }
+
+                        val destination = uniqueMediaDestFile(safeName, copied)
+                        if (destination.exists() && isValidLibraryFile(destination, extension) &&
+                            filesHaveSameContent(temp, destination)) {
+                            temp.delete()
+                            if (registerMediaFile(destination) == null) {
+                                throw IllegalStateException("Não foi possível registrar o arquivo existente.")
+                            }
+                        } else {
+                            val finalDestination = if (destination.exists()) {
+                                val stem = destination.nameWithoutExtension
+                                File(storageDir, "${stem}_${sha256File(temp).take(10)}.${destination.extension}")
+                            } else destination
+                            if (!temp.renameTo(finalDestination)) {
+                                temp.copyTo(finalDestination, overwrite = false)
+                                temp.delete()
+                            }
+                            if (registerMediaFile(finalDestination) == null) {
+                                throw IllegalStateException("Não foi possível adicionar o arquivo à Biblioteca.")
+                            }
+                        }
+                        imported++
+                    } catch (error: Exception) {
+                        Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: ${child.uri} ($name)", error)
+                        failures += "$name: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                    } finally {
+                        temp?.let { if (it.exists()) runCatching { it.delete() } }
                     }
                 }
             }
         }
+
         walk(root)
-        Log.i("TECLAS-TM-Library", "Importação SAF concluída: $imported arquivo(s) de $discovered encontrado(s).")
-        return imported
+        Log.i(
+            "TECLAS-TM-Library",
+            "Importação SAF concluída: $imported importado(s), $discovered encontrado(s), ${failures.size} falha(s)."
+        )
+        if (discovered == 0 && failures.isNotEmpty()) {
+            throw IllegalStateException(failures.first())
+        }
+        return TreeImportResult(imported, discovered, failures)
+    }
+
+    private fun filesHaveSameContent(first: File, second: File): Boolean {
+        if (!first.exists() || !second.exists() || first.length() != second.length()) return false
+        return sha256File(first) == sha256File(second)
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun sanitizeMediaName(raw: String, extension: String): String {
