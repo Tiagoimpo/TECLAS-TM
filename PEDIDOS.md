@@ -24,3 +24,8 @@
 - Implementado nesta rodada: seleção de compasso 3/4 ou 4/4 na tela do arranjador, persistência da escolha e ajuste do comprimento do compasso para 12 ou 16 passos, mantendo a grade de padrões de 16 passos proporcionalmente mapeada.
 - Validação pendente: builds #256–#259 em execução/fila; não marcar como concluído até confirmar build verde.
 - Próximas tarefas: editor visual dos passos de bateria com gravação/persistência de padrões; auditoria do relógio e das transições; teste físico de bateria/baixo com SF2.
+
+- Atualização — 27/12/2026: builds #259 e #260 concluídos com sucesso após a correção do callback de compasso; build #258 falhou por ter sido iniciado entre commits de integração e apontou ausência temporária de `onMeterChange`. A compilação final da sequência anterior (#260) está verde.
+- Implementação nova: editor visual de bateria com pistas independentes de bumbo, caixa e chimbal; passos selecionáveis; padrão inicial derivado do estilo escolhido; 12 passos em compasso 3/4 e 16 passos em 4/4; restauração do groove original do estilo; máscaras de passos persistidas em SharedPreferences e enviadas ao AutoArranger. O editor substitui apenas as três pistas editáveis, preservando pratos abertos e percussões específicas de cada estilo.
+- Validação pendente desta implementação: builds #261–#265 em andamento; não declarar concluído até build verde.
+- Próxima etapa após validação: auditar relógio/transições sob mudança de BPM/compasso e ampliar o editor para padrões/variações A/B sem alterar a bateria ao vivo nem MIDI externo.
