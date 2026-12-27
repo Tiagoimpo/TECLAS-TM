@@ -167,18 +167,19 @@ class SoundFontLibrary(private val context: Context) {
                     var temp: File? = null
                     try {
                         val safeName = sanitizeMediaName(name, extension)
-                        temp = File(storageDir, "tree_${System.nanoTime()}_${safeName}.tmp")
+                        val staging = File(storageDir, "tree_${System.nanoTime()}_${safeName}.tmp")
+                        temp = staging
                         val copied = context.contentResolver.openInputStream(child.uri)?.use { input ->
-                            FileOutputStream(temp, false).use { output -> input.copyTo(output) }
+                            FileOutputStream(staging, false).use { output -> input.copyTo(output) }
                         } ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo.")
 
-                        if (copied <= 0L || !isValidLibraryFile(temp, extension)) {
+                        if (copied <= 0L || !isValidLibraryFile(staging, extension)) {
                             throw IllegalArgumentException("Arquivo vazio ou inválido.")
                         }
 
                         val destination = uniqueMediaDestFile(safeName, copied)
                         if (destination.exists() && isValidLibraryFile(destination, extension) &&
-                            filesHaveSameContent(temp, destination)) {
+                            filesHaveSameContent(staging, destination)) {
                             temp.delete()
                             if (registerMediaFile(destination) == null) {
                                 throw IllegalStateException("Não foi possível registrar o arquivo existente.")
@@ -186,11 +187,11 @@ class SoundFontLibrary(private val context: Context) {
                         } else {
                             val finalDestination = if (destination.exists()) {
                                 val stem = destination.nameWithoutExtension
-                                File(storageDir, "${stem}_${sha256File(temp).take(10)}.${destination.extension}")
+                                File(storageDir, "${stem}_${sha256File(staging).take(10)}.${destination.extension}")
                             } else destination
-                            if (!temp.renameTo(finalDestination)) {
-                                temp.copyTo(finalDestination, overwrite = false)
-                                temp.delete()
+                            if (!staging.renameTo(finalDestination)) {
+                                staging.copyTo(finalDestination, overwrite = false)
+                                staging.delete()
                             }
                             if (registerMediaFile(finalDestination) == null) {
                                 throw IllegalStateException("Não foi possível adicionar o arquivo à Biblioteca.")
