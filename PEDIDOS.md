@@ -134,3 +134,13 @@
 
 
 - Atualização final da validação — 27/12/2026: execução #327 (`run_id` 52141522354), commit `744aa8bb3b218220a68d1e1bf68f3e4443e2ad14` na branch `feat/engine-v2-clean`: workflow completo concluído com `success`. Job `build` e todas as etapas concluídos, incluindo **Build Debug APK**, preparação do APK, upload do artefato e publicação na release `v1.2.0`. Artefato `teclas-tm-debug-apk`, 14.839.403 bytes (14,2 MiB / aproximadamente 14,8 MB), SHA-256 `838a829a86c72d5dbfb9f11cbf555a65802379eb40c6bbcc988a25903cc765cd`. Esta execução valida a compilação e publicação do APK para o estado atual do Pedido 006; não comprova o teste físico de importação SAF em aparelho. **Próxima ação:** testar no Android a importação de uma pasta SAF com subpastas e de um arquivo individual, confirmar permissões persistentes, indexação SF2/WAV, progresso e mensagens de erro. WAV permanece apenas importado/indexado, sem reprodução no motor atual.
+
+
+## 007 — Renomear o aplicativo para Piano Sf2 TM
+- Data: 27/12/2026
+- Resumo: substituir a identidade visível e os identificadores de distribuição do app TECLAS-TM por Piano Sf2 TM, sem alterar o applicationId/namespace Android para preservar a possibilidade de atualização sobre a instalação existente.
+- Alterações: nome exibido no Android; nome do projeto Gradle; versão Android elevada para 1.2.1 (versionCode 95); nome do workflow; nome do APK e do artefato; título/tag da próxima release; metadados de atualização em version.json; nome do arquivo baixado pelo atualizador e tags de Logcat.
+- Preservação: package/namespace/applicationId `com.tiagomaia.teclastm` mantidos deliberadamente para não transformar a atualização em um aplicativo separado nem perder a compatibilidade de instalação/dados.
+- Limites: nome do repositório GitHub permanece `TECLAS-TM`; não foi alterado automaticamente para evitar quebrar URLs e integrações. A interface, ícone e imagens de marca não foram redesenhados nesta alteração de identificação textual.
+- Validação: aguardando GitHub Actions para confirmar compilação e publicação do APK com o novo nome. Teste de atualização sobre a versão instalada e inspeção visual no Android ainda pendentes.
+- Status: **Alterações enviadas — aguardando build verde e teste de atualização no aparelho.**
