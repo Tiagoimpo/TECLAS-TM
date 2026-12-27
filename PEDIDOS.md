@@ -163,3 +163,12 @@
 - Teste físico pendente: selecionar pasta com SF2/WAV em subpastas e misturar arquivo válido/inválido; confirmar contador, progresso, importação parcial, lista atualizada sem fechar o modal e importação individual. WAV continua indexado, sem alegar reprodução no motor atual.
 - Status: **Correção enviada — aguardando build verde e teste físico Android.**
 
+
+
+## 008 — Biblioteca direta por slot e correção de timbre SF2 travado
+- Data: 27/12/2026
+- Resumo: tornar o nome do timbre em cada card L1–L8 um atalho direto para a Biblioteca, fixando a seleção no slot correspondente; eliminar a rota de reprodução compartilhada que fazia o SF2 de fábrica tocar como L1 apesar do SF2 individual carregado.
+- Implementação: o nome no visor abre a Biblioteca com o índice L1–L8 selecionado; cada camada usa seu próprio handle SF2 no note-on, note-off e render; o FluidLiteBridge fica reservado ao áudio do arranjador e não substitui o instrumento de L1; a seleção nativa de preset retorna sucesso/erro e registra slot, arquivo, bank/program e resultado no Logcat; falhas mostram aviso e estado ERRO SF2.
+- Preservação: dimensões e distribuição do mixer, teclado virtual, knobs PAN/CUT/RES/REV/CHO e MASTER mantidos.
+- Validação: aguardando GitHub Actions após os commits; teste físico de áudio e independência entre L1–L8 ainda pendente.
+- Status: **Implementação enviada — aguardando build e teste físico.**
