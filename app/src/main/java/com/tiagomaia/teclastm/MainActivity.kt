@@ -1491,41 +1491,47 @@ private fun ModuleFaderPanel(
     onOpenLibrary: () -> Unit, onOpenAudioMidi: () -> Unit,
     keyboardPreset: KeyboardPreset, splitMode: Boolean, onTestNote: (Int, Boolean) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("8 PARTS INDEPENDENTES", color = palette.accent, fontWeight = FontWeight.ExtraBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("TECLADO • 8 PARTS + MASTER", color = palette.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
                 MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
                 MiniBtn("PANIC", palette, true, onPanic)
             }
         }
-        Row(Modifier.fillMaxWidth().weight(0.72f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            layers.forEach { layer ->
-                val idx = layer.index
-                MixerChannelColumn(
-                    layer = layer, ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
-                    isSelected = idx == selectedLayer, palette = palette,
-                    modifier = Modifier.width(104.dp).fillMaxHeight(),
-                    onSelect = { onSelectLayer(idx) }, onToggle = { onToggleLayer(idx, !layer.enabled) },
-                    onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
-                    visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
-                    onLearnCc = { onLearnLayerCc(idx) },
-                    channelTitle = "PART ${(idx - 3).toString().padStart(2, '0')}"
-                )
-            }
-            MasterFaderColumn(value = masterVolume, palette = palette, modifier = Modifier.width(76.dp).fillMaxHeight(), onValueChange = onMasterVolumeChange)
-        }
-        Text("Cada PART possui timbre, volume, mute e biblioteca SF2 próprios.", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
         TeclasPianoSection(
             palette = palette,
             onNoteOn = { note, _ -> onTestNote(note, true) },
             onNoteOff = { note -> onTestNote(note, false) },
-            modifier = Modifier.fillMaxWidth().weight(0.24f),
+            modifier = Modifier.fillMaxWidth().weight(0.27f),
             startMidiNote = keyboardPreset.startNote,
             whiteKeyCount = keyboardPreset.whiteKeys,
             splitEnabled = splitMode
         )
+        Row(
+            Modifier.fillMaxWidth().weight(0.73f),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            layers.take(8).forEach { layer ->
+                val idx = layer.index
+                MixerChannelColumn(
+                    layer = layer, ccNumber = layerCcs.getOrElse(idx) { 7 + idx },
+                    isSelected = idx == selectedLayer, palette = palette,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onSelect = { onSelectLayer(idx) }, onToggle = { onToggleLayer(idx, !layer.enabled) },
+                    onVolume = { onVolumeChange(idx, it) }, onPickSf2 = { onPickSf2(idx) },
+                    visorStyle = visorStyle, onStepPreset = { onStepPreset(idx, it) },
+                    onLearnCc = { onLearnLayerCc(idx) },
+                    channelTitle = "CH${(idx - 3).toString().padStart(1, '0')}"
+                )
+            }
+            MasterFaderColumn(
+                value = masterVolume, palette = palette,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onValueChange = onMasterVolumeChange
+            )
+        }
     }
 }
 
@@ -1687,38 +1693,41 @@ private fun MixerChannelColumn(
     channelTitle: String? = null
 ) {
     val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
+    val hasSound = layer.presetCount > 0 || layer.sf2Path != null
+    val timbre = layer.presetName.lowercase()
+    val categoryIcon = when {
+        !hasSound -> "—"
+        "piano" in timbre || "keys" in timbre -> "♫"
+        "guitar" in timbre || "viol" in timbre -> "♬"
+        "organ" in timbre -> "▥"
+        "pad" in timbre || "synth" in timbre -> "◉"
+        "string" in timbre || "orchestra" in timbre -> "≋"
+        else -> "♪"
+    }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) palette.surfaceAlt else palette.surface)
-            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (isSelected) Color(0xFF252D34) else Color(0xFF1E242B))
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(9.dp))
             .clickable { onSelect() }
-            .padding(8.dp),
+            .padding(horizontal = 3.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.SpaceEvenly
     ) {
         Text(
-            channelTitle ?: "L${layer.index + 1}",
-            color = if (isSelected) palette.accent else palette.textPrimary,
-            fontWeight = FontWeight.ExtraBold
+            channelTitle ?: "CH${layer.index + 1}",
+            color = if (isSelected) Color(0xFF25B8E6) else palette.textPrimary,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 10.sp,
+            maxLines = 1,
+            softWrap = false
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (layer.enabled) palette.accentSecondary.copy(alpha = 0.25f) else palette.bg)
-                .border(1.dp, if (layer.enabled) palette.accentSecondary else palette.border, RoundedCornerShape(6.dp))
-                .clickable { onToggle() }
-                .padding(vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (layer.enabled) "ON" else "MUTE",
-                color = if (layer.enabled) palette.accentSecondary else palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        Text(
+            categoryIcon,
+            color = if (hasSound) Color(0xFF19C37D) else palette.textMuted.copy(alpha = 0.55f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
         ChannelOledVisor(
             layer = layer,
             ccNumber = ccNumber,
@@ -1727,23 +1736,100 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
-            modifier = Modifier.fillMaxWidth().height(54.dp)
+            modifier = Modifier.fillMaxWidth().height(34.dp)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            MiniBtn("-", palette, layer.presetCount > 0) { onStepPreset(-1) }
+        CompactVolumeKnob(
+            value = layer.volume,
+            enabled = layer.enabled,
+            onChange = onVolume
+        )
+        Text(
+            "${(layer.volume.coerceIn(0f, 1f) * 100).toInt()}%",
+            color = Color(0xFF19C37D),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            MiniBtn("−", palette, layer.presetCount > 0) { onStepPreset(-1) }
             MiniBtn("+", palette, layer.presetCount > 0) { onStepPreset(1) }
         }
+        MiniBtn("SF2", palette, true, onPickSf2)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.accent.copy(alpha = 0.2f))
-                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
-                .clickable { onPickSf2() }
-                .padding(vertical = 6.dp),
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (layer.enabled) Color(0xFF12372B) else Color(0xFF30363D))
+                .border(1.dp, if (layer.enabled) Color(0xFF19C37D) else palette.border, RoundedCornerShape(5.dp))
+                .clickable { onToggle() }
+                .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("SF2", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            Text(
+                if (layer.enabled) "ON" else "MUTE",
+                color = if (layer.enabled) Color(0xFF19C37D) else palette.textMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactVolumeKnob(
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit
+) {
+    val current = value.coerceIn(0f, 1f)
+    val led = if (enabled) Color(0xFF19C37D) else Color(0xFF46515A)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.pointerInput(enabled, current) {
+            detectVerticalDragGestures { change, dragAmount ->
+                change.consume()
+                onChange((current - dragAmount / 105f).coerceIn(0f, 1f))
+            }
+        }
+    ) {
+        Canvas(Modifier.size(42.dp)) {
+            val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(Color(0xFF11171C), radius = size.minDimension * 0.46f)
+            drawCircle(Color(0xFF303A42), radius = size.minDimension * 0.39f)
+            drawArc(
+                color = Color(0xFF46515A),
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                style = stroke
+            )
+            drawArc(
+                color = led,
+                startAngle = 135f,
+                sweepAngle = 270f * current,
+                useCenter = false,
+                style = stroke
+            )
+            for (i in 0..10) {
+                val angle = Math.toRadians((135f + i * 27f).toDouble())
+                val r1 = size.minDimension * 0.47f
+                val r2 = size.minDimension * 0.42f
+                drawLine(
+                    color = Color(0xFF9AA5AD).copy(alpha = 0.75f),
+                    start = Offset(center.x + kotlin.math.cos(angle).toFloat() * r1, center.y + kotlin.math.sin(angle).toFloat() * r1),
+                    end = Offset(center.x + kotlin.math.cos(angle).toFloat() * r2, center.y + kotlin.math.sin(angle).toFloat() * r2),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+            }
+            val angle = Math.toRadians((135f + 270f * current).toDouble())
+            val radius = size.minDimension * 0.27f
+            drawLine(
+                color = Color.White,
+                start = center,
+                end = Offset(center.x + kotlin.math.cos(angle).toFloat() * radius, center.y + kotlin.math.sin(angle).toFloat() * radius),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
         }
     }
 }
