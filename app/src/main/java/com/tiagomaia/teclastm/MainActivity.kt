@@ -495,6 +495,10 @@ class MainActivity : ComponentActivity() {
                         style = savedStyle,
                         bpm = prefs.getInt("arranger_bpm", 110).coerceIn(40, 240),
                         meterNumerator = prefs.getInt("arranger_beats_per_bar", 4).coerceIn(3, 4),
+                        customPatternEnabled = prefs.getBoolean("arranger_custom_pattern", false),
+                        kickMask = prefs.getInt("arranger_kick_mask", 0) and 0xFFFF,
+                        snareMask = prefs.getInt("arranger_snare_mask", 0) and 0xFFFF,
+                        hatMask = prefs.getInt("arranger_hat_mask", 0) and 0xFFFF,
                         playing = arrangerPlayingState.value,
                         drumPart = savedDrumPart,
                         bassPart = savedBassPart,
@@ -524,7 +528,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 arrangerState.style, arrangerState.bpm, arrangerState.meterNumerator, arrangerState.drumPart, arrangerState.bassPart,
-                arrangerState.drumLevel, arrangerState.bassLevel
+                arrangerState.drumLevel, arrangerState.bassLevel,
+                arrangerState.customPatternEnabled, arrangerState.kickMask, arrangerState.snareMask, arrangerState.hatMask
             ) {
                 arrangerDrumPartCache = arrangerState.drumPart
                 arrangerBassPartCache = arrangerState.bassPart
@@ -535,12 +540,20 @@ class MainActivity : ComponentActivity() {
                     bass = arrangerState.bassPart,
                     drumsLevel = arrangerState.drumLevel,
                     bassLevelValue = arrangerState.bassLevel,
-                    meterNumerator = arrangerState.meterNumerator
+                    meterNumerator = arrangerState.meterNumerator,
+                    customPatternEnabled = arrangerState.customPatternEnabled,
+                    kickMask = arrangerState.kickMask,
+                    snareMask = arrangerState.snareMask,
+                    hatMask = arrangerState.hatMask
                 )
                 prefs.edit()
                     .putString("arranger_style", arrangerState.style.name)
                      .putInt("arranger_bpm", arrangerState.bpm)
-                    .putInt("arranger_beats_per_bar", arrangerState.meterNumerator)
+                     .putInt("arranger_beats_per_bar", arrangerState.meterNumerator)
+                    .putBoolean("arranger_custom_pattern", arrangerState.customPatternEnabled)
+                    .putInt("arranger_kick_mask", arrangerState.kickMask)
+                    .putInt("arranger_snare_mask", arrangerState.snareMask)
+                    .putInt("arranger_hat_mask", arrangerState.hatMask)
                     .putInt("arranger_drum_part", arrangerState.drumPart)
                     .putInt("arranger_bass_part", arrangerState.bassPart)
                     .putFloat("arranger_drum_level", arrangerState.drumLevel)
@@ -886,6 +899,9 @@ class MainActivity : ComponentActivity() {
                         onArrangerStyleChange = { style -> arrangerState = arrangerState.copy(style = style) },
                         onArrangerTempoChange = { bpm -> arrangerState = arrangerState.copy(bpm = bpm.coerceIn(40, 240)) },
                         onArrangerMeterChange = { beats -> arrangerState = arrangerState.copy(meterNumerator = beats.coerceIn(3, 4)) },
+                        onArrangerDrumPatternChange = { enabled, kick, snare, hat ->
+                            arrangerState = arrangerState.copy(customPatternEnabled = enabled, kickMask = kick and 0xFFFF, snareMask = snare and 0xFFFF, hatMask = hat and 0xFFFF)
+                        },
                         onArrangerStart = { withIntro ->
                             nativeSetLayerEnabled(arrangerState.drumPart, true)
                             nativeSetLayerEnabled(arrangerState.bassPart, true)
@@ -893,7 +909,11 @@ class MainActivity : ComponentActivity() {
                                 tempo = arrangerState.bpm, rhythm = arrangerState.style,
                                 drums = arrangerState.drumPart, bass = arrangerState.bassPart,
                                 drumsLevel = arrangerState.drumLevel, bassLevelValue = arrangerState.bassLevel,
-                                meterNumerator = arrangerState.meterNumerator
+                                meterNumerator = arrangerState.meterNumerator,
+                                customPatternEnabled = arrangerState.customPatternEnabled,
+                                kickMask = arrangerState.kickMask,
+                                snareMask = arrangerState.snareMask,
+                                hatMask = arrangerState.hatMask
                             )
                             nativeSetArrangerParts(arrangerState.drumPart, arrangerState.bassPart, true)
                             autoArranger.start(withIntro)
@@ -1540,6 +1560,7 @@ private fun StageScreen(
     onArrangerStyleChange: (ArrangerStyle) -> Unit,
     onArrangerTempoChange: (Int) -> Unit,
     onArrangerMeterChange: (Int) -> Unit,
+    onArrangerDrumPatternChange: (Boolean, Int, Int, Int) -> Unit,
     onArrangerStart: (Boolean) -> Unit,
     onArrangerStop: () -> Unit,
     onArrangerFill: () -> Unit,
@@ -1677,6 +1698,7 @@ private fun StageScreen(
                 onStyleChange = onArrangerStyleChange,
                 onTempoChange = onArrangerTempoChange,
                 onMeterChange = onArrangerMeterChange,
+                onDrumPatternChange = onArrangerDrumPatternChange,
                 onStart = onArrangerStart,
                 onStop = onArrangerStop,
                 onFill = onArrangerFill,
