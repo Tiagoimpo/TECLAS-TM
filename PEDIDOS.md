@@ -152,3 +152,14 @@
 - Commit da correção: `048af803460237a1cbe898c61166a663815eb70d`.
 - Validação: aguardando nova execução do GitHub Actions. A compilação do commit anterior #334 passou, mas a publicação falhou; não marcar o Pedido 007 como concluído até o workflow corrigido terminar com sucesso e o artefato/release serem confirmados.
 - Teste de atualização sobre a instalação existente e inspeção visual do nome/ícone no Android continuam pendentes.
+
+### Nova correção da importação SAF — 27/12/2026
+- Auditoria do fluxo confirmou que a primeira versão já tinha seletor SAF, cópia para armazenamento privado, lista unificada e indicador visual; porém a varredura interrompia toda a pasta ao encontrar o primeiro arquivo inválido/ilegível, o que impedia importar os demais timbres.
+- Corrigido SoundFontLibrary.importFromTreeUri: varredura recursiva continua após falhas individuais, registra cada erro no Logcat, contabiliza encontrados/importados/falhas e devolve resultado estruturado; cópia temporária é limpa e colisões de nome/tamanho são verificadas por SHA-256 antes de reutilizar o arquivo.
+- Corrigido MainActivity: resultado parcial agora é exibido claramente (quantidade importada e falhas); feedback da importação individual diferencia SF2 e WAV; falha ao persistir permissão do arquivo encerra o estado de carregamento em vez de deixar a interface presa.
+- Preservado: permissão SAF somente de leitura, armazenamento privado, lista unificada, indicador de progresso no modal, safe-area já implementada no Pedido 005 e coluna MASTER sem alterações.
+- Commits de implementação: 8a5d12d (varredura recursiva e tratamento individual), 39ccc70 (feedback/estado UI), 8d3b502 (correção de staging).
+- Validação: builds #338, #339 em andamento e #340 na fila no momento desta atualização; build verde da nova revisão ainda não confirmado.
+- Teste físico pendente: selecionar pasta com SF2/WAV em subpastas e misturar arquivo válido/inválido; confirmar contador, progresso, importação parcial, lista atualizada sem fechar o modal e importação individual. WAV continua indexado, sem alegar reprodução no motor atual.
+- Status: **Correção enviada — aguardando build verde e teste físico Android.**
+
