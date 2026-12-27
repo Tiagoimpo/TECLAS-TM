@@ -41,6 +41,7 @@ class AutoArranger(
     private var nextNoteId = 1L
     private var playing = false
     private var bpm = 110
+    private var beatsPerBar = 4
     private var style = ArrangerStyle.POP
     private var drumPart = 10
     private var bassPart = 11
@@ -78,7 +79,8 @@ class AutoArranger(
         drums: Int = drumPart,
         bass: Int = bassPart,
         drumsLevel: Float = drumLevel,
-        bassLevelValue: Float = bassLevel
+        bassLevelValue: Float = bassLevel,
+        meterNumerator: Int = beatsPerBar
     ) {
         bpm = tempo.coerceIn(40, 240)
         style = rhythm
@@ -86,6 +88,7 @@ class AutoArranger(
         bassPart = bass.coerceIn(4, 11).let { if (it == drumPart) if (it == 11) 10 else it + 1 else it }
         drumLevel = drumsLevel.coerceIn(0f, 1f)
         bassLevel = bassLevelValue.coerceIn(0f, 1f)
+        beatsPerBar = meterNumerator.coerceIn(3, 4)
     }
 
     @Synchronized
@@ -215,10 +218,12 @@ class AutoArranger(
         synchronized(this) {
             if (!playing) return
             if (step == 0) applyBarTransitions()
-            playDrumsForStep(step)
-            playBassForStep(step)
+            val barSteps = beatsPerBar * 4
+            val patternStep = (step * 16) / barSteps
+            playDrumsForStep(patternStep)
+            playBassForStep(patternStep)
             step++
-            if (step >= 16) {
+            if (step >= barSteps) {
                 step = 0
                 bar++
                 if (section == ArrangerSection.INTRO) section = if (selectedVariationB) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
