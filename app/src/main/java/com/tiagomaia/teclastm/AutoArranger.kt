@@ -86,8 +86,14 @@ class AutoArranger(
         override fun run() {
             if (!playing) return
             processStep()
-            nextTickNs += stepDurationNs()
-            val remainingMs = (nextTickNs - SystemClock.elapsedRealtimeNanos()) / 1_000_000L
+            val intervalNs = stepDurationNs()
+            nextTickNs += intervalNs
+            val nowNs = SystemClock.elapsedRealtimeNanos()
+            // Se o processamento atrasar além de um passo, reancora o relógio.
+            // Isso evita disparar vários passos em sequência para "compensar" atraso,
+            // o que causaria rajadas audíveis e desalinharía bateria/baixo.
+            if (nextTickNs <= nowNs) nextTickNs = nowNs + intervalNs
+            val remainingMs = (nextTickNs - nowNs) / 1_000_000L
             handler.postDelayed(this, max(0L, remainingMs))
         }
     }
