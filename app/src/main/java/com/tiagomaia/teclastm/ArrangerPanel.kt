@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 data class ArrangerUiState(
     val style: ArrangerStyle = ArrangerStyle.POP,
     val bpm: Int = 110,
+    val meterNumerator: Int = 4,
     val playing: Boolean = false,
     val drumPart: Int = 10,
     val bassPart: Int = 11,
@@ -39,6 +40,7 @@ fun ArrangerPanel(
     moduleLayers: List<LayerUiState>,
     onStyleChange: (ArrangerStyle) -> Unit,
     onTempoChange: (Int) -> Unit,
+    onMeterChange: (Int) -> Unit,
     onStart: (Boolean) -> Unit,
     onStop: () -> Unit,
     onFill: () -> Unit,
@@ -60,7 +62,14 @@ fun ArrangerPanel(
                 Text("ARRANJADOR AUTOMÁTICO", color = palette.accent, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                 Text(if (state.playing) "TOCANDO • ${state.chordLabel}" else "PARADO • ACORDE ${state.chordLabel}", color = palette.textMuted, fontSize = 10.sp)
             }
-            Text("4/4", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("${state.meterNumerator}/4", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+
+        ArrangerCard(palette, "COMPASSO") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArrangerButton("3/4", palette, state.meterNumerator == 3, Modifier.weight(1f)) { onMeterChange(3) }
+                ArrangerButton("4/4", palette, state.meterNumerator == 4, Modifier.weight(1f)) { onMeterChange(4) }
+            }
         }
 
         ArrangerCard(palette, "ANDAMENTO") {
