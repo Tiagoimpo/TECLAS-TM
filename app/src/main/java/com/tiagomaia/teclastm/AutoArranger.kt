@@ -48,6 +48,7 @@ class AutoArranger(
     private var bar = 0
     private var section = ArrangerSection.MAIN_A
     private var returnAfterFill = ArrangerSection.MAIN_A
+    private var selectedVariationB = false
     private var pendingFill = false
     private var pendingEnding = false
     private var nextTickNs = 0L
@@ -94,7 +95,8 @@ class AutoArranger(
         playing = true
         step = 0
         bar = 0
-        section = if (withIntro) ArrangerSection.INTRO else ArrangerSection.MAIN_A
+        section = if (withIntro) ArrangerSection.INTRO else if (selectedVariationB) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
+        returnAfterFill = if (selectedVariationB) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
         pendingFill = false
         pendingEnding = false
         nextTickNs = SystemClock.elapsedRealtimeNanos()
@@ -115,15 +117,21 @@ class AutoArranger(
 
     @Synchronized
     fun requestFill() {
-        if (playing) pendingFill = true
+        if (playing) {
+            if (section == ArrangerSection.MAIN_A || section == ArrangerSection.MAIN_B) returnAfterFill = section
+            pendingFill = true
+        }
     }
 
     @Synchronized
     fun toggleVariation() {
+        selectedVariationB = !selectedVariationB
+        val target = if (selectedVariationB) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
         if (!playing) {
-            section = if (section == ArrangerSection.MAIN_A) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
-        } else if (section == ArrangerSection.MAIN_A || section == ArrangerSection.MAIN_B) {
-            returnAfterFill = if (section == ArrangerSection.MAIN_A) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
+            section = target
+            returnAfterFill = target
+        } else {
+            returnAfterFill = target
             pendingFill = true
         }
     }
@@ -166,11 +174,6 @@ class AutoArranger(
         }
         if (pendingFill) {
             pendingFill = false
-            if (section == ArrangerSection.MAIN_A || section == ArrangerSection.MAIN_B) {
-                returnAfterFill = if (returnAfterFill == ArrangerSection.MAIN_A && section == ArrangerSection.MAIN_A) {
-                    ArrangerSection.MAIN_A
-                } else section
-            }
             section = ArrangerSection.FILL
         }
     }
@@ -242,11 +245,11 @@ class AutoArranger(
     private fun playBassForStep(s: Int) {
         if (section == ArrangerSection.INTRO) return
         if (section == ArrangerSection.FILL) {
-            if (s == 12 || s == 14) emit(bassPart, bassNote(7), 72, 0.35f)
+            if (s == 12 || s == 14) emit(bassPart, bassNote(7), 72, 1.4f)
             return
         }
         if (section == ArrangerSection.ENDING) {
-            if (s == 0) emit(bassPart, bassNote(0), 105, 0.8f)
+            if (s == 0) emit(bassPart, bassNote(0), 105, 3.2f)
             return
         }
         val offsets = when (style) {
@@ -258,7 +261,7 @@ class AutoArranger(
         }
         val offset = offsets[s] ?: return
         val passing = if (section == ArrangerSection.MAIN_B && s == 12) 2 else offset
-        emit(bassPart, bassNote(passing), if (offset == 0) 100 else 82, 0.72f)
+        emit(bassPart, bassNote(passing), if (offset == 0) 100 else 82, 2.8f)
     }
 
     private fun bassNote(interval: Int): Int = (36 + chordRoot + interval).coerceIn(28, 55)
