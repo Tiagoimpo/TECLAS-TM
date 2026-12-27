@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.util.Log
+import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -59,7 +61,7 @@ class SoundFontLibrary(private val context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             val path = obj.optString("filePath", "")
             val file = File(path)
-            if (!isValidSf2File(file)) continue
+            if (!isValidLibraryFile(file)) continue
             list.add(
                 SoundFontEntry(
                     id = obj.optString("id", sha256(path)),
@@ -116,6 +118,88 @@ class SoundFontLibrary(private val context: Context) {
             if (registerFile(file) != null) imported++
         }
         return imported
+    }
+
+    /**
+     * Recursively imports supported media from a persisted Storage Access Framework tree.
+     * Files are copied into app-private storage so the unified library remains usable
+     * after the picker closes and across process restarts.
+     */
+    fun importFromTreeUri(treeUri: Uri, onProgress: (Int) -> Unit = {}): Int {
+        val root = DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw IllegalStateException("O Android não conseguiu abrir a pasta selecionada.")
+        if (!root.isDirectory || !root.canRead()) {
+            throw SecurityException("A pasta selecionada não permite leitura.")
+        }
+        var imported = 0
+        var discovered = 0
+        val visited = HashSet<String>()
+        fun walk(directory: DocumentFile) {
+            val key = directory.uri.toString()
+            if (!visited.add(key)) return
+            val children = directory.listFiles()
+            children.forEach { child ->
+                if (child.isDirectory) {
+                    walk(child)
+                } else if (child.isFile) {
+                    val name = child.name ?: return@forEach
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    if (ext == "sf2" || ext == "wav") {
+                        discovered++
+                        onProgress(discovered)
+                        try {
+                            val safeName = sanitizeMediaName(name, ext)
+                            val temp = File(storageDir, "tree_${System.nanoTime()}_$safeName.tmp")
+                            val copied = context.contentResolver.openInputStream(child.uri)?.use { input ->
+                                FileOutputStream(temp, false).use { output -> input.copyTo(output) }
+                            } ?: throw IllegalStateException("Não foi possível abrir $name")
+                            if (copied <= 0L || !isValidLibraryFile(temp, ext)) {
+                                temp.delete()
+                                throw IllegalArgumentException("Arquivo inválido ou corrompido: $name")
+                            }
+                            val destination = uniqueMediaDestFile(safeName, copied)
+                            if (destination.exists() && isValidLibraryFile(destination, ext)) {
+                                temp.delete()
+                            } else {
+                                if (destination.exists()) destination.delete()
+                                if (!temp.renameTo(destination)) {
+                                    temp.copyTo(destination, overwrite = true)
+                                    temp.delete()
+                                }
+                            }
+                            if (registerMediaFile(destination) != null) imported++
+                        } catch (error: Exception) {
+                            Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: ${child.uri} ($name)", error)
+                            throw IllegalStateException("Falha ao importar $name: ${error.localizedMessage ?: error.javaClass.simpleName}", error)
+                        }
+                    }
+                }
+            }
+        }
+        walk(root)
+        Log.i("TECLAS-TM-Library", "Importação SAF concluída: $imported arquivo(s) de $discovered encontrado(s).")
+        return imported
+    }
+
+    private fun sanitizeMediaName(raw: String, extension: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .substringBeforeLast('.', raw)
+        return "${base.ifBlank { "timbre" }}.$extension"
+    }
+
+    private fun uniqueMediaDestFile(fileName: String, sizeBytes: Long): File {
+        val base = File(storageDir, fileName)
+        if (!base.exists() || base.length() == sizeBytes) return base
+        val stem = base.nameWithoutExtension
+        val ext = base.extension
+        return File(storageDir, "${stem}_$sizeBytes.$ext")
+    }
+
+    private fun registerMediaFile(file: File): SoundFontEntry? {
+        if (!isValidLibraryFile(file)) return null
+        val title = file.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "Timbre" }
+        return upsertEntry(title, file)
     }
 
     fun registerFile(source: File): SoundFontEntry? {
@@ -188,6 +272,23 @@ class SoundFontLibrary(private val context: Context) {
         writeRawMap(current.values)
     }
 
+    private fun isValidLibraryFile(file: File, extension: String = file.extension.lowercase()): Boolean {
+        if (extension == "wav") return isValidWavFile(file)
+        return extension == "sf2" && isValidSf2File(file)
+    }
+
+    private fun isValidWavFile(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 44L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(12)
+                val read = input.read(header)
+                read == 12 && String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                    String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+            }
+        }.getOrDefault(false)
+    }
+
     private fun isValidSf2File(file: File): Boolean {
         if (!file.exists() || !file.isFile || file.length() < 128L) return false
         return runCatching {
@@ -252,7 +353,7 @@ class SoundFontLibrary(private val context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             val path = obj.optString("filePath", "")
             val file = File(path)
-            if (!isValidSf2File(file)) continue
+            if (!isValidLibraryFile(file)) continue
             val id = obj.optString("id", sha256(path))
             map[id] = SoundFontEntry(
                 id = id,
