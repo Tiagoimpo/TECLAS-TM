@@ -472,31 +472,52 @@ public:
         const int stepsPerBar = sixEight ? 6 : 8;
         const bool fill = section == 4 || section == 5;
         const bool breakPart = section == 6;
+        const bool intro = section == 0;
+        const bool chorus = section == 2;
+        const bool bridgePart = section == 3;
+        const bool ending = section == 7;
         if (breakPart) return;
 
-        const bool kick = step == 0 || (!sixEight && step == 4) || (fill && (step == 3 || step == 7));
-        const bool snare = sixEight ? step == 3 : (step == 2 || step == 6);
-        const bool hat = density > 8 && (step % (density > 65 ? 1 : 2) == 0);
+        bool kick = step == 0 || (!sixEight && step == 4);
+        bool snare = sixEight ? step == 3 : (step == 2 || step == 6);
+        if (style == 2) {
+            kick = kick || (!sixEight && step == 3);
+        } else if (style == 3) {
+            kick = kick || step == 3 || step == (sixEight ? 4 : 7);
+            snare = snare || (!sixEight && step == 5);
+        } else if (style == 4) {
+            kick = kick || step == (sixEight ? 3 : 7);
+        }
+        if (intro) snare = false;
+        if (bridgePart && step % 2 != 0) { kick = false; snare = false; }
+        if (ending) { kick = step == 0; snare = false; }
+        if (fill) {
+            kick = kick || step == 3 || step == (sixEight ? 5 : 7);
+            snare = snare || step == (sixEight ? 4 : 6);
+        }
+        const bool hat = density > 8 && (step % (density > 65 || chorus || fill ? 1 : 2) == 0);
         if (kick) {
             bridge->noteOn(9, 36, vel);
             arrangerActiveDrum_[arrangerActiveDrumCount_++] = 36;
         }
-        if (snare) {
-            bridge->noteOn(9, style == 3 ? 39 : 38, std::min(127, vel + 5));
-            arrangerActiveDrum_[arrangerActiveDrumCount_++] = style == 3 ? 39 : 38;
+        if (snare && arrangerActiveDrumCount_ < 4) {
+            const int snareNote = style == 3 ? 39 : 38;
+            bridge->noteOn(9, snareNote, std::min(127, vel + 5));
+            arrangerActiveDrum_[arrangerActiveDrumCount_++] = snareNote;
         }
         if (hat && arrangerActiveDrumCount_ < 4) {
             bridge->noteOn(9, 42, std::max(1, vel - 18));
             arrangerActiveDrum_[arrangerActiveDrumCount_++] = 42;
         }
 
-        const int bassStride = (style == 1) ? 3 : 2;
-        if (step % bassStride == 0 || fill) {
+        const int bassStride = (style == 1) ? 3 : (style == 3 || style == 4 ? 1 : 2);
+        if ((step % bassStride == 0 || fill) && (!intro || step == 0) && (!ending || step == 0)) {
             const int note = std::clamp(bassMidi, 28, 60);
             bridge->noteOn(1, note, vel);
             arrangerActiveBass_ = note;
         }
-        const bool chordHit = (step == 0) || (style == 3 && step == stepsPerBar / 2) || fill;
+        const bool chordHit = (step == 0) || (chorus && step == stepsPerBar / 2) ||
+            (style == 3 && step == stepsPerBar / 2) || (fill && step % 2 == 0);
         if (chordHit && density > 12) {
             const int quality = arrangerChordQuality_.load(std::memory_order_relaxed);
             const int third = (quality == 1 || quality == 3 || quality == 5) ? 3 : (quality == 6 ? 2 : 4);
