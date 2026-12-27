@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -93,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -415,6 +417,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (error: SecurityException) {
+            Log.e("TECLAS-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
+            libraryImportStatusState.value = "Sem permissão para acessar a pasta: ${error.localizedMessage ?: "acesso negado"}"
+            return@registerForActivityResult
+        }
+        libraryImportingState.value = true
+        libraryImportStatusState.value = "Lendo pasta e subpastas..."
+        ioScope.launch {
+            try {
+                val result = SoundFontLibrary(this@MainActivity).importFromTreeUri(uri) { count ->
+                    mainHandler.post { libraryImportStatusState.value = "Lendo pasta... $count arquivo(s) compatível(is) encontrado(s)" }
+                }
+                withContext(Dispatchers.Main) {
+                    refreshLibrary()
+                    libraryImportStatusState.value = if (result > 0) "$result timbre(s) importado(s)" else "Nenhum arquivo SF2/WAV encontrado na pasta"
+                    libraryImportingState.value = false
+                }
+            } catch (error: Exception) {
+                Log.e("TECLAS-TM-Library", "Falha ao ler pasta SAF: $uri", error)
+                withContext(Dispatchers.Main) {
+                    libraryImportStatusState.value = "Falha ao ler pasta: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                    libraryImportingState.value = false
+                }
+            }
+        }
+    }
+
     private val pickSf2Launcher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -548,6 +584,8 @@ class MainActivity : ComponentActivity() {
             var libraryPresetNames by remember { mutableStateOf<List<String>>(emptyList()) }
             var libraryPresetEntryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
+            var libraryImporting by remember { mutableStateOf(false) }
+            var libraryImportStatus by remember { mutableStateOf("") }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var showArrangerSheet by remember { mutableStateOf(false) }
             var arrangerPlaying by remember { mutableStateOf(false) }
@@ -733,16 +771,18 @@ class MainActivity : ComponentActivity() {
                             SoundFontLibrarySheet(
                                 items = libraryItems,
                                 selectedId = selectedLibraryId,
-                                onScanDownloads = {
-                                    scope.launch {
-                                        runCatching { sfLibrary.scanDownloadsSf2() }
-                                        refreshLibrary()
+                                                onScanDownloads = {
+                                    if (!libraryImporting) {
+                                        libraryImporting = true
+                                        libraryImportStatus = "Escolha uma pasta para procurar timbres..."
+                                        pickFolderLauncher.launch(null)
                                     }
                                 },
                                 onPickFile = {
-                                    showLibrarySheet = false
-                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                    if (!libraryImporting) pickSf2Launcher.launch(arrayOf("audio/*", "application/octet-stream", "*/*"))
                                 },
+                                isImporting = libraryImporting,
+                                importProgressText = libraryImportStatus,
                                 onToggleFavorite = { entry ->
                                     scope.launch {
                                         runCatching { sfLibrary.toggleFavorite(entry.id) }
