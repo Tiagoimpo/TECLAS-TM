@@ -1507,6 +1507,70 @@ private fun StageScreen(
     onTestNote: (Int, Boolean) -> Unit
 ) {
     val activeLayer = layers.getOrNull(selectedLayer) ?: layers.firstOrNull()
+    var showHomeMenu by remember { mutableStateOf(false) }
+    var showSecondKeyboard by remember { mutableStateOf(false) }
+
+    if (showHomeMenu) {
+        Dialog(onDismissRequest = { showHomeMenu = false }) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.75f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("HOME • CENTRAL DE CONTROLE", color = palette.accent, fontWeight = FontWeight.ExtraBold)
+                        TextButton(onClick = { showHomeMenu = false }) { Text("FECHAR") }
+                    }
+                    Text("ÁUDIO", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniBtn("BIBLIOTECA", palette, true, onOpenLibrary)
+                        MiniBtn("ARRANJADOR", palette, true, onOpenArranger)
+                        MiniBtn("AUDIO / MIDI", palette, true, onOpenAudioMidi)
+                    }
+                    Text("TELA E TECLADO", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ThemeExpandButton(current = palette.id, palette = palette, visorStyle = visorStyle, onSelectVisor = onSelectVisor, onSelect = onSelectTheme)
+                        KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
+                        MiniBtn(if (showKnobsRack) "KNOBS ON" else "FADERS", palette, true, onToggleKnobsRack)
+                        MiniBtn("2º TECLADO", palette, true) { showHomeMenu = false; showSecondKeyboard = true }
+                    }
+                    Text("SISTEMA", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniBtn("PANIC", palette, true, onPanic)
+                        Text(audioStatus, color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(midiStatus, color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+
+    if (showSecondKeyboard) {
+        Dialog(onDismissRequest = { showSecondKeyboard = false }) {
+            Surface(color = palette.surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, palette.accent)) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("2º TECLADO", color = palette.accent, fontWeight = FontWeight.ExtraBold)
+                        TextButton(onClick = { showSecondKeyboard = false }) { Text("FECHAR") }
+                    }
+                    TeclasPianoSection(
+                        palette = palette,
+                        onNoteOn = { note, _ -> onTestNote(note, true) },
+                        onNoteOff = { note -> onTestNote(note, false) },
+                        modifier = Modifier.fillMaxWidth().height(150.dp),
+                        startMidiNote = keyboardPreset.startNote,
+                        whiteKeyCount = minOf(22, keyboardPreset.whiteKeys),
+                        splitEnabled = false
+                    )
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1518,38 +1582,6 @@ private fun StageScreen(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ThemeExpandButton(
-                current = palette.id,
-                palette = palette,
-                visorStyle = visorStyle,
-                onSelectVisor = onSelectVisor,
-                onSelect = onSelectTheme
-            )
-            MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
-            MiniBtn("ARRANJADOR", palette, true, onOpenArranger)
-            Text("ACORDE $chordLabel", color = palette.accentSecondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-            MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
-            KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
-            MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
-            MiniBtn(if (showKnobsRack) "KNOBS" else "FADERS", palette, true, onToggleKnobsRack)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = audioStatus,
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                softWrap = false
-            )
-            MiniBtn("PANIC", palette, true, onPanic)
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1576,7 +1608,9 @@ private fun StageScreen(
                 value = masterVolume,
                 palette = palette,
                 modifier = Modifier.width(68.dp).fillMaxHeight(),
-                onValueChange = onMasterVolumeChange
+                onValueChange = onMasterVolumeChange,
+                onHome = { showHomeMenu = true },
+                onSecondKeyboard = { showSecondKeyboard = true }
             )
         }
 
@@ -1600,12 +1634,6 @@ private fun StageScreen(
             splitEnabled = splitMode
         )
 
-        Text(
-            text = midiStatus,
-            color = palette.textMuted,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1
-        )
     }
 }
 
