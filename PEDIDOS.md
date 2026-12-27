@@ -29,3 +29,7 @@
 - Implementação nova: editor visual de bateria com pistas independentes de bumbo, caixa e chimbal; passos selecionáveis; padrão inicial derivado do estilo escolhido; 12 passos em compasso 3/4 e 16 passos em 4/4; restauração do groove original do estilo; máscaras de passos persistidas em SharedPreferences e enviadas ao AutoArranger. O editor substitui apenas as três pistas editáveis, preservando pratos abertos e percussões específicas de cada estilo.
 - Validação pendente desta implementação: builds #261–#265 em andamento; não declarar concluído até build verde.
 - Próxima etapa após validação: auditar relógio/transições sob mudança de BPM/compasso e ampliar o editor para padrões/variações A/B sem alterar a bateria ao vivo nem MIDI externo.
+
+
+- Atualização — 27/12/2026: auditoria inicial do relógio identificou risco de rajada de passos quando a thread de áudio atrasasse mais que um intervalo (o agendamento tentava executar imediatamente todos os passos atrasados). Correção aplicada em `AutoArranger.kt`: após atraso acima de um passo, o próximo prazo é reancorado no tempo monotônico atual + duração do passo, evitando catch-up em rajada e mantendo bateria/baixo juntos. Commit: `9429a5f`.
+- Validação desta correção: aguardando GitHub Actions. Próximo ponto da auditoria: validar transições de INTRO/FILL/ENDING e mudança de BPM/compasso durante reprodução; em seguida ampliar edição para variações A/B.
