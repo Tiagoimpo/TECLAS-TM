@@ -431,7 +431,7 @@ class MainActivity : ComponentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, flags)
         } catch (error: Exception) {
-            Log.e("PIANO-SF2-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
+            Log.e("TECLAS-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
             libraryImportStatusState.value = "Sem permissão para acessar a pasta: ${error.localizedMessage ?: "acesso negado"}"
             libraryImportingState.value = false
             return@registerForActivityResult
@@ -441,15 +441,21 @@ class MainActivity : ComponentActivity() {
         ioScope.launch {
             try {
                 val result = SoundFontLibrary(this@MainActivity).importFromTreeUri(uri) { count ->
-                    mainHandler.post { libraryImportStatusState.value = "Lendo pasta... $count arquivo(s) compatível(is) encontrado(s)" }
+                    mainHandler.post {
+                        libraryImportStatusState.value = "Lendo pasta e subpastas... $count arquivo(s) SF2/WAV encontrado(s)"
+                    }
                 }
                 withContext(Dispatchers.Main) {
                     libraryRefreshSignalState.intValue++
-                    libraryImportStatusState.value = if (result > 0) "$result timbre(s) importado(s)" else "Nenhum arquivo SF2/WAV encontrado na pasta"
+                    libraryImportStatusState.value = when {
+                        result.imported == 0 && result.discovered == 0 -> "Nenhum arquivo SF2/WAV encontrado na pasta"
+                        result.failures.isNotEmpty() -> "${result.imported} importado(s); ${result.failures.size} falha(s): ${result.failures.first()}"
+                        else -> "${result.imported} timbre(s) importado(s)"
+                    }
                     libraryImportingState.value = false
                 }
             } catch (error: Exception) {
-                Log.e("PIANO-SF2-TM-Library", "Falha ao ler pasta SAF: $uri", error)
+                Log.e("TECLAS-TM-Library", "Falha ao ler pasta SAF: $uri", error)
                 withContext(Dispatchers.Main) {
                     libraryRefreshSignalState.intValue++
                     libraryImportStatusState.value = "Falha ao ler pasta: ${error.localizedMessage ?: error.javaClass.simpleName}"
@@ -471,8 +477,9 @@ class MainActivity : ComponentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (error: Exception) {
-            Log.e("PIANO-SF2-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
-            libraryImportStatusState.value = "Sem permissão para ler o arquivo selecionado."
+            Log.e("TECLAS-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
+            libraryImportStatusState.value = "Sem permissão para ler o arquivo selecionado: ${error.localizedMessage ?: "acesso negado"}"
+            libraryImportingState.value = false
             return@registerForActivityResult
         }
         libraryImportingState.value = true
@@ -489,13 +496,15 @@ class MainActivity : ComponentActivity() {
                     } else {
                         libraryImportStatusState.value = "WAV importado para a Biblioteca. Reprodução WAV ainda não está ligada ao motor SF2."
                     }
-                    if (entry.filePath.endsWith(".sf2", ignoreCase = true)) {
-                        libraryImportStatusState.value = "1 timbre importado: ${entry.title}"
+                    libraryImportStatusState.value = if (entry.filePath.endsWith(".sf2", ignoreCase = true)) {
+                        "1 timbre importado: ${entry.title}"
+                    } else {
+                        "1 arquivo WAV importado e indexado: ${entry.title}. Reprodução WAV ainda não está ligada ao motor."
                     }
                     libraryImportingState.value = false
                 }
             } catch (error: Exception) {
-                Log.e("PIANO-SF2-TM-Library", "Falha ao importar arquivo SAF: $uri", error)
+                Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: $uri", error)
                 withContext(Dispatchers.Main) {
                     libraryImportStatusState.value = "Falha ao importar arquivo: ${error.localizedMessage ?: error.javaClass.simpleName}"
                     updateLayer(layer) { it.copy(presetName = "Falha na importação", presetCount = 0) }
