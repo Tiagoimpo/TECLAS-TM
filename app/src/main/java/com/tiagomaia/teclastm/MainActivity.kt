@@ -433,6 +433,7 @@ class MainActivity : ComponentActivity() {
         } catch (error: Exception) {
             Log.e("TECLAS-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
             libraryImportStatusState.value = "Sem permissão para acessar a pasta: ${error.localizedMessage ?: "acesso negado"}"
+            libraryImportingState.value = false
             return@registerForActivityResult
         }
         libraryImportingState.value = true
@@ -615,6 +616,13 @@ class MainActivity : ComponentActivity() {
             var showLibrarySheet by remember { mutableStateOf(false) }
             var libraryImporting by libraryImportingState
             var libraryImportStatus by libraryImportStatusState
+            LaunchedEffect(libraryImportStatus, libraryImporting) {
+                val message = libraryImportStatus
+                if (message.isNotBlank() && !libraryImporting) {
+                    kotlinx.coroutines.delay(3500)
+                    if (libraryImportStatus == message) libraryImportStatus = ""
+                }
+            }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var showArrangerSheet by remember { mutableStateOf(false) }
             var arrangerPlaying by remember { mutableStateOf(false) }
