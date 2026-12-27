@@ -1354,7 +1354,12 @@ class MainActivity : ComponentActivity() {
         onPickNewSf2: () -> Unit,
         onOpenLibrarySheet: () -> Unit,
         onPreviewPreset: (Int) -> Unit,
-        onApplyPreset: (Int) -> Unit
+        onApplyPreset: (Int) -> Unit,
+        onVolumeChange: (Float) -> Unit,
+        onPanChange: (Float) -> Unit,
+        onMute: () -> Unit,
+        onSolo: () -> Unit,
+        onFx: () -> Unit
     ) {
         val presetCount = layer.presetCount.coerceAtLeast(0)
         var selectedIdx by remember(layerIndex, layer.presetIndex) {
@@ -1373,18 +1378,50 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Biblioteca SF2 • Canal L${layerIndex + 1}", color = palette.textPrimary)
+                    Text("PALCO OLED • CANAL L${layerIndex + 1}", color = palette.textPrimary, fontWeight = FontWeight.ExtraBold)
                     Text(
                         text = "Arquivo: ${layer.sf2Path?.substringAfterLast('/') ?: "Nenhum SF2 carregado"}",
                         color = palette.textMuted
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RotaryKnob("VOLUME", layer.volume, palette.accent, palette, onVolumeChange)
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(CircleShape)
+                                .background(palette.bg)
+                                .border(2.dp, palette.accent, CircleShape)
+                                .clickable { onOpenLibrarySheet() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("TIMBRE", color = palette.accent, fontWeight = FontWeight.ExtraBold)
+                                Text("BIBLIOTECA", color = palette.textPrimary, fontSize = 9.sp)
+                                Text("${presetCount} PRESETS", color = palette.textMuted, fontSize = 8.sp)
+                            }
+                        }
+                        RotaryKnob("PAN", layer.pan, palette.accentSecondary, palette, onPanChange)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiniBtn("TIMBRE / BIBLIOTECA", palette, true, onOpenLibrarySheet)
+                        MiniBtn(if (layer.enabled) "MUTE" else "UNMUTE", palette, !layer.enabled, onMute)
+                        MiniBtn("SOLO", palette, false, onSolo)
+                        MiniBtn("FX", palette, layer.reverb > 0f || layer.chorus > 0f, onFx)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onOpenLibrarySheet) { Text("Livraria") }
-                        OutlinedButton(onClick = onPickNewSf2) { Text("Importar SF2") }
+                        OutlinedButton(onClick = onPickNewSf2) { Text("IMPORTAR SF2") }
                         OutlinedButton(
                             enabled = presetCount > 0,
                             onClick = { onPreviewPreset(selectedIdx) }
-                        ) { Text("Prévia") }
+                        ) { Text("PRÉVIA") }
                     }
                     if (presetCount == 0) {
                         Text(
