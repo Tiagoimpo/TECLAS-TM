@@ -19,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -864,11 +865,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onLoadPresetAndReturn = { index ->
                                     val targetLayer = selectedLayerState.intValue
-                                    applyPresetToLayer(targetLayer, index)
-                                    val entry = libraryItems.firstOrNull { it.id == libraryPresetEntryId }
-                                    if (entry != null) scope.launch(Dispatchers.IO) { runCatching { sfLibrary.markUsed(entry.id) } }
-                                    showLibrarySheet = false
-                                    refreshLibrary()
+                                    if (applyPresetToLayer(targetLayer, index)) {
+                                        val entry = libraryItems.firstOrNull { it.id == libraryPresetEntryId }
+                                        if (entry != null) scope.launch(Dispatchers.IO) { runCatching { sfLibrary.markUsed(entry.id) } }
+                                        showLibrarySheet = false
+                                        refreshLibrary()
+                                    }
                                 },
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
@@ -912,7 +914,7 @@ class MainActivity : ComponentActivity() {
                                     showLibrarySheet = true
                                 },
                                 onPreviewPreset = { presetIdx ->
-                                    runCatching { nativeSetLayerPreset(idx, presetIdx) }
+                                    applyPresetToLayer(idx, presetIdx)
                                 },
                                 onApplyPreset = { presetIdx ->
                                     applyPresetToLayer(idx, presetIdx)
@@ -986,6 +988,13 @@ class MainActivity : ComponentActivity() {
                         showKnobsRack = showKnobsRack,
                         onToggleKnobsRack = { showKnobsRack = !showKnobsRack },
                         onOpenLibrary = {
+                            refreshLibrary()
+                            showLibrarySheet = true
+                        },
+                        onOpenLayerLibrary = { idx ->
+                            selectedLayerState.intValue = idx
+                            libraryLayer = null
+                            libraryPresetEntryId = null
                             refreshLibrary()
                             showLibrarySheet = true
                         },
@@ -1286,49 +1295,63 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showLayerSoundError(layer: Int, path: String, detail: String) {
+        val message = "L${layer + 1}: falha ao carregar timbre — $detail"
+        Log.e("TECLAS-TM-SF2", "slot=L${layer + 1} arquivo=$path sucesso=false erro=$detail")
+        libraryImportStatusState.value = message
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        updateLayer(layer) { it.copy(presetName = "ERRO SF2", presetCount = 0) }
+    }
+
     private fun loadSf2IntoLayer(layer: Int, path: String, presetIndex: Int, persist: Boolean = true) {
         if (layer !in layersState.indices || path.isBlank()) return
         val file = File(path)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
-            updateLayer(layer) { it.copy(presetName = "SF2 ausente", presetCount = 0) }
+            showLayerSoundError(layer, path, "arquivo ausente ou vazio")
             return
         }
-        val ok = runCatching { nativeLoadSoundFont(layer, path, presetIndex) }.getOrDefault(false)
-        if (!ok) {
-            updateLayer(layer) { it.copy(presetName = "Erro SF2", presetCount = 0) }
+        val result = runCatching { nativeLoadSoundFont(layer, path, presetIndex) }
+        if (result.isFailure || !result.getOrDefault(false)) {
+            showLayerSoundError(layer, path, result.exceptionOrNull()?.localizedMessage ?: "SF2 inválido")
             return
         }
         val count = runCatching { nativeGetPresetCount(layer) }.getOrDefault(0).coerceAtLeast(0)
-        val safeIdx = if (count > 0) presetIndex.coerceIn(0, count - 1) else 0
-        val name = if (count > 0) {
-            runCatching { nativeGetPresetName(layer, safeIdx) }.getOrDefault("").ifBlank { "Preset $safeIdx" }
-        } else {
-            "Sem presets"
+        if (count <= 0) {
+            showLayerSoundError(layer, path, "nenhum preset válido encontrado")
+            return
         }
+        val safeIdx = presetIndex.coerceIn(0, count - 1)
+        if (!runCatching { nativeSetLayerPreset(layer, safeIdx) }.getOrDefault(false)) {
+            showLayerSoundError(layer, path, "falha ao selecionar bank/program")
+            return
+        }
+        val name = runCatching { nativeGetPresetName(layer, safeIdx) }.getOrDefault("").ifBlank { "Preset $safeIdx" }
         if (persist) {
-            prefs.edit()
-                .putString("l${layer}_path", path)
-                .putInt("l${layer}_preset", safeIdx)
-                .apply()
+            prefs.edit().putString("l${layer}_path", path).putInt("l${layer}_preset", safeIdx).apply()
         }
         updateLayer(layer) {
-            it.copy(
-                sf2Path = path,
-                presetIndex = safeIdx,
-                presetCount = count,
-                presetName = name
-            )
+            it.copy(sf2Path = path, presetIndex = safeIdx, presetCount = count, presetName = name)
         }
+        Log.i("TECLAS-TM-SF2", "slot=L${layer + 1} arquivo=$path presetIndex=$safeIdx nome=$name presets=$count sucesso=true")
     }
 
-    private fun applyPresetToLayer(layer: Int, presetIndex: Int) {
-        val current = layersState.getOrNull(layer) ?: return
-        if (current.presetCount <= 0) return
+    private fun applyPresetToLayer(layer: Int, presetIndex: Int): Boolean {
+        val current = layersState.getOrNull(layer) ?: return false
+        val path = current.sf2Path
+        if (current.presetCount <= 0 || path.isNullOrBlank()) {
+            showLayerSoundError(layer, path.orEmpty(), "nenhum SF2 ativo neste slot")
+            return false
+        }
         val safeIdx = presetIndex.coerceIn(0, current.presetCount - 1)
-        nativeSetLayerPreset(layer, safeIdx)
+        if (!runCatching { nativeSetLayerPreset(layer, safeIdx) }.getOrDefault(false)) {
+            showLayerSoundError(layer, path, "falha ao aplicar bank/program do preset $safeIdx")
+            return false
+        }
         val name = nativeGetPresetName(layer, safeIdx).ifBlank { "Preset $safeIdx" }
         prefs.edit().putInt("l${layer}_preset", safeIdx).apply()
         updateLayer(layer) { it.copy(presetIndex = safeIdx, presetName = name) }
+        Log.i("TECLAS-TM-SF2", "slot=L${layer + 1} arquivo=$path presetIndex=$safeIdx nome=$name sucesso=true")
+        return true
     }
 
     private fun updateLayer(index: Int, transform: (LayerUiState) -> LayerUiState) {
@@ -1397,7 +1420,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInitEngine(): Boolean
     external fun nativeSetOutputDevice(deviceId: Int)
     external fun nativeLoadSoundFont(layer: Int, path: String, presetIndex: Int): Boolean
-    external fun nativeSetLayerPreset(layer: Int, presetIndex: Int)
+    external fun nativeSetLayerPreset(layer: Int, presetIndex: Int): Boolean
     external fun nativeSetLayerVolume(layer: Int, volume: Float)
     external fun nativeSetLayerPan(layer: Int, pan: Float)
     external fun nativeSetEq(lowDb: Float, midDb: Float, highDb: Float)
@@ -1701,6 +1724,7 @@ private fun StageScreen(
     onVolumeChange: (Int, Float) -> Unit,
     onUpdateKnob: (Int, String, Float) -> Unit,
     onPickSf2: (Int) -> Unit,
+    onOpenLayerLibrary: (Int) -> Unit,
     onStepPreset: (Int, Int) -> Unit,
     onLearnLayerCc: (Int) -> Unit = {},
     onPanic: () -> Unit,
@@ -1799,6 +1823,7 @@ private fun StageScreen(
                     onToggle = { onToggleLayer(idx, !layer.enabled) },
                     onVolume = { vol -> onVolumeChange(idx, vol) },
                     onPickSf2 = { onPickSf2(idx) },
+                    onOpenLibrary = { onOpenLayerLibrary(idx) },
                     visorStyle = visorStyle,
                     onStepPreset = { delta -> onStepPreset(idx, delta) },
                     onLearnCc = { onLearnLayerCc(idx) }
@@ -2083,6 +2108,7 @@ private fun MixerChannelColumn(
     onToggle: () -> Unit,
     onVolume: (Float) -> Unit,
     onPickSf2: () -> Unit,
+    onOpenLibrary: () -> Unit,
     visorStyle: VisorStyle = VisorStyle.OLED_PRO,
     onStepPreset: (Int) -> Unit,
     onLearnCc: () -> Unit = {}
@@ -2128,6 +2154,7 @@ private fun MixerChannelColumn(
             isSelected = isSelected,
             onVolumeChange = onVolume,
             onLearnCc = onLearnCc,
+            onOpenLibrary = onOpenLibrary,
             modifier = Modifier.fillMaxWidth().height(54.dp)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2158,6 +2185,7 @@ private fun ChannelOledVisor(
     isSelected: Boolean,
     onVolumeChange: (Float) -> Unit,
     onLearnCc: () -> Unit,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val vol = layer.volume.coerceIn(0f, 1f)
@@ -2207,7 +2235,7 @@ private fun ChannelOledVisor(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).clickable { onOpenLibrary() }
             )
             Spacer(Modifier.width(4.dp))
             Text(
