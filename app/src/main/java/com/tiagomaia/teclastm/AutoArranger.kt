@@ -269,14 +269,21 @@ class AutoArranger(
                 15 -> hit(49, 112)
             }
             ArrangerStyle.ROCK -> when (step) {
-                8, 10, 12 -> hit(45 + (step - 8), 82 + (step - 8) * 3)
-                9, 11, 13 -> hit(38, 52)
+                8 -> hit(45, 82)
+                9 -> hit(38, 52)
+                10 -> hit(47, 88)
+                11 -> hit(38, 58)
+                12 -> hit(50, 96)
+                13 -> hit(38, 64)
                 14 -> hit(50, 108)
                 15 -> hit(49, 118)
             }
             ArrangerStyle.FORRO -> when (step) {
-                8, 10, 12, 14 -> hit(54, if (step == 14) 96 else 70)
-                12 -> hit(38, 86)
+                8, 10, 14 -> hit(54, if (step == 14) 96 else 70)
+                12 -> {
+                    hit(54, 82)
+                    hit(38, 86)
+                }
                 15 -> hit(49, 108)
             }
             ArrangerStyle.SERTANEJO -> when (step) {
