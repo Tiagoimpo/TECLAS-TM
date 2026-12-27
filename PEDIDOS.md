@@ -129,3 +129,5 @@
 - Correção aplicada: adicionados os imports de `androidx.compose.foundation.layout.safeDrawing` e `heightIn`.
 - Commit da correção: `1b4938a2cdc939135235afe9a1ff8ceb89ec9203`.
 - Status: aguardando nova execução do GitHub Actions para confirmar compilação; teste físico Android continua pendente.
+
+- Atualização da validação — 27/12/2026: execução #325 (`run_id` 52141237195), commit `1b4938a2cdc939135235afe9a1ff8ceb89ec9203`: etapa **Build Debug APK** concluída com sucesso; preparação do APK e upload do artefato também concluídos. Artefato `teclas-tm-debug-apk`, 14.839.403 bytes (aprox. 14,8 MB), SHA-256 `5125d1314cd334eb7a8933a758e0486c88bfc21176483418e40f6b1b635bce8f`. Na última conferência, a etapa de publicação na release `v1.2.0` ainda estava em andamento; por isso o workflow completo ainda não foi declarado finalizado. Teste físico Android permanece pendente.
