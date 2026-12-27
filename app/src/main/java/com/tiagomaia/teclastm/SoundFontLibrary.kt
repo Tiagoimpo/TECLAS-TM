@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -134,6 +135,61 @@ class SoundFontLibrary(private val context: Context) {
             title = dest.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
             file = dest
         )
+    }
+
+    
+    /**
+     * Importa todos os SF2 de uma pasta escolhida pelo seletor SAF do Android.
+     * Não depende de acesso direto a /storage/emulated/0/Download, bloqueado
+     * pelo Scoped Storage nas versões atuais do Android.
+     */
+    fun importFromTreeUri(treeUri: Uri): Int {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val found = mutableListOf<Uri>()
+
+        fun scan(parentId: String) {
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+            val children = mutableListOf<Triple<String, String, String>>()
+            val cursor = context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                ),
+                null, null, null
+            ) ?: throw IllegalStateException("Não foi possível ler esta pasta. Escolha a pasta novamente.")
+
+            cursor.use {
+                val idCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                require(idCol >= 0 && nameCol >= 0 && mimeCol >= 0) {
+                    "O gerenciador de arquivos não forneceu os dados da pasta."
+                }
+                while (it.moveToNext()) {
+                    val id = it.getString(idCol) ?: continue
+                    val name = it.getString(nameCol).orEmpty()
+                    val mime = it.getString(mimeCol).orEmpty()
+                    children.add(Triple(id, name, mime))
+                }
+            }
+
+            children.forEach { (id, name, mime) ->
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    scan(id)
+                } else if (name.endsWith(".sf2", ignoreCase = true)) {
+                    found.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, id))
+                }
+            }
+        }
+
+        scan(rootId)
+        var imported = 0
+        found.forEach { uri ->
+            runCatching { importFromUri(uri) }.getOrNull()?.let { imported++ }
+        }
+        return imported
     }
 
     fun toggleFavorite(id: String) {
