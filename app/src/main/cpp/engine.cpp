@@ -189,11 +189,14 @@ public:
             layers_[layer].sfontId = sfontId;
             layers_[layer].presets = std::move(presets);
             layers_[layer].presetIndex = safePreset;
+            layers_[layer].sf2Path = path;
         }
         if (oldSynth) delete_fluid_synth(oldSynth);
         if (oldSettings) delete_fluid_settings(oldSettings);
-        LOGI("FluidSynth SF2 carregado camada %d preset %d (total %d)",
-             layer, safePreset, static_cast<int>(presetCount));
+        const auto& activePreset = layers_[layer].presets[static_cast<size_t>(safePreset)];
+        LOGI("slot=L%d arquivo=%s bank=%d program=%d preset=%s sucesso=true total=%d",
+             layer + 1, path, activePreset.bank, activePreset.program, activePreset.name.c_str(),
+             static_cast<int>(presetCount));
         return true;
 #else
         tsf* loaded = tsf_load_filename(path);
@@ -211,30 +214,45 @@ public:
             old = layers_[layer].font;
             layers_[layer].font = loaded;
             layers_[layer].presetIndex = safePreset;
+            layers_[layer].sf2Path = path;
         }
         if (old) tsf_close(old);
-        LOGI("TSF SF2 carregado camada %d preset %d (total %d)", layer, safePreset, count);
+        LOGI("slot=L%d arquivo=%s bank=0 program=%d presetIndex=%d sucesso=true total=%d",
+             layer + 1, path, safePreset, safePreset, count);
         return true;
 #endif
     }
 
-    void setLayerPreset(int layer, int presetIndex) {
-        if (layer < 0 || layer >= MAX_LAYERS) return;
+    bool setLayerPreset(int layer, int presetIndex) {
+        if (layer < 0 || layer >= MAX_LAYERS) return false;
         std::lock_guard<std::mutex> l(layers_[layer].mtx);
 #if defined(USE_FLUIDSYNTH)
-        if (!layers_[layer].synth || layers_[layer].presets.empty()) return;
-        int safeIdx = std::clamp(presetIndex, 0, static_cast<int>(layers_[layer].presets.size()) - 1);
-        layers_[layer].presetIndex = safeIdx;
+        if (!layers_[layer].synth || layers_[layer].presets.empty()) return false;
+        const int safeIdx = std::clamp(presetIndex, 0, static_cast<int>(layers_[layer].presets.size()) - 1);
+        const auto& preset = layers_[layer].presets[safeIdx];
         fluid_synth_all_notes_off(layers_[layer].synth, -1);
-        const auto& p = layers_[layer].presets[safeIdx];
-        fluid_synth_program_select(layers_[layer].synth, 0, layers_[layer].sfontId, p.bank, p.program);
-#else
-        if (!layers_[layer].font) return;
-        int count = tsf_get_presetcount(layers_[layer].font);
-        if (count > 0) {
-            layers_[layer].presetIndex = std::clamp(presetIndex, 0, count - 1);
-            tsf_note_off_all(layers_[layer].font);
+        const int result = fluid_synth_program_select(
+            layers_[layer].synth, 0, layers_[layer].sfontId, preset.bank, preset.program
+        );
+        if (result != FLUID_OK) {
+            LOGE("slot=L%d arquivo=%s bank=%d program=%d sucesso=false",
+                 layer + 1, layers_[layer].sf2Path.c_str(), preset.bank, preset.program);
+            return false;
         }
+        layers_[layer].presetIndex = safeIdx;
+        LOGI("slot=L%d arquivo=%s bank=%d program=%d preset=%s sucesso=true",
+             layer + 1, layers_[layer].sf2Path.c_str(), preset.bank, preset.program, preset.name.c_str());
+        return true;
+#else
+        if (!layers_[layer].font) return false;
+        const int count = tsf_get_presetcount(layers_[layer].font);
+        if (count <= 0) return false;
+        const int safeIdx = std::clamp(presetIndex, 0, count - 1);
+        tsf_note_off_all(layers_[layer].font);
+        layers_[layer].presetIndex = safeIdx;
+        LOGI("slot=L%d arquivo=%s bank=0 program=%d presetIndex=%d sucesso=true",
+             layer + 1, layers_[layer].sf2Path.c_str(), safeIdx, safeIdx);
+        return true;
 #endif
     }
 
@@ -285,14 +303,7 @@ public:
     void noteOn(int note, int velocity) {
         int velInt = std::clamp(velocity, 1, 127);
         float vel = velocityCurve(velInt, velCurveMode_.load(std::memory_order_relaxed));
-#if !defined(USE_FLUIDSYNTH)
-        auto* activeBridge = teclastm::v2::getActiveBridge();
-        if (activeBridge) activeBridge->noteOn(0, note, velInt);
         for (int i = 0; i < MAX_LAYERS; ++i) {
-            if (activeBridge && i == 0) continue;
-#else
-        for (int i = 0; i < MAX_LAYERS; ++i) {
-#endif
             if (!layers_[i].enabled.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -309,14 +320,7 @@ public:
     }
 
     void noteOff(int note) {
-#if !defined(USE_FLUIDSYNTH)
-        auto* activeBridge = teclastm::v2::getActiveBridge();
-        if (activeBridge) activeBridge->noteOff(0, note);
         for (int i = 0; i < MAX_LAYERS; ++i) {
-            if (activeBridge && i == 0) continue;
-#else
-        for (int i = 0; i < MAX_LAYERS; ++i) {
-#endif
             if (layers_[i].sustain.load(std::memory_order_relaxed)) continue;
             std::lock_guard<std::mutex> l(layers_[i].mtx);
 #if defined(USE_FLUIDSYNTH)
@@ -631,13 +635,8 @@ public:
             if (!layers_[i].synth) continue;
             fluid_synth_write_float(layers_[i].synth, numFrames, scratch_.data(), 0, 2, scratch_.data(), 1, 2);
 #else
-            auto* activeBridge = (i == 0) ? teclastm::v2::getActiveBridge() : nullptr;
-            if (activeBridge) {
-                activeBridge->renderFloatStereo(scratch_.data(), numFrames);
-            } else {
-                if (!layers_[i].font) continue;
-                tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
-            }
+            if (!layers_[i].font) continue;
+            tsf_render_float(layers_[i].font, scratch_.data(), numFrames, 0);
 #endif
 
             for (int s = 0; s < totalSamples; s += 2) {
@@ -645,6 +644,16 @@ public:
                 out[s + 1] += scratch_[s + 1] * vol * panR;
             }
         }
+
+#if !defined(USE_FLUIDSYNTH)
+        // The shared FluidLite bridge is reserved for arranger parts only;
+        // it is never used as the L1 keyboard instrument.
+        if (auto* arrangerSynth = teclastm::v2::getActiveBridge()) {
+            std::fill(scratch_.begin(), scratch_.begin() + totalSamples, 0.0f);
+            arrangerSynth->renderFloatStereo(scratch_.data(), numFrames);
+            for (int s = 0; s < totalSamples; ++s) out[s] += scratch_[s] * 0.70f;
+        }
+#endif
 
         const float expr = std::clamp(exprGain_.load(std::memory_order_relaxed), 0.0f, 1.0f);
         if (expr < 0.999f) {
@@ -1043,11 +1052,11 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeLoadSoundFont(
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeSetLayerPreset(
     JNIEnv*, jobject, jint layer, jint presetIndex
 ) {
-    gEngine.setLayerPreset(layer, presetIndex);
+    return gEngine.setLayerPreset(layer, presetIndex) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
