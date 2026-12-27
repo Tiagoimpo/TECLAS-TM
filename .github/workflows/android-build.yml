@@ -103,19 +103,21 @@ jobs:
           test -n "$APK_SRC"
           mkdir -p dist
           cp "$APK_SRC" "dist/Piano-Sf2-TM-debug.apk"
+          test -s "dist/Piano-Sf2-TM-debug.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: piano-sf2-tm-debug-apk
-          path: dist/TECLAS-TM-debug.apk
+          path: dist/Piano-Sf2-TM-debug.apk
+          if-no-files-found: error
 
-      - name: Publish APK to v1.2.0 Release
+      - name: Publish APK to v1.2.1 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="v1.2.1"
-          ASSET="dist/TECLAS-TM-debug.apk"
+          ASSET="dist/Piano-Sf2-TM-debug.apk"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$ASSET" --title "Piano Sf2 TM v1.2.1" --notes "Piano Sf2 TM: atualização de identidade do aplicativo; StageScreen, mixer, FluidSynth/TSF e Oboe"
           else
