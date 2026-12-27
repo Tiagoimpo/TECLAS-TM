@@ -48,6 +48,7 @@ struct LayerSlot {
     tsf* font = nullptr;
 #endif
     int presetIndex = 0;
+    std::string sf2Path;
     std::atomic<float> volume{0.85f};
     std::atomic<float> pan{0.5f};
     std::atomic<bool> enabled{true};
