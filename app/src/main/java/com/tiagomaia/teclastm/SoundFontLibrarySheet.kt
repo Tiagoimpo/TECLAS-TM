@@ -78,6 +78,10 @@ fun SoundFontLibrarySheet(
     onToggleFavorite: (SoundFontEntry) -> Unit,
     onSelect: (SoundFontEntry) -> Unit,
     onLoadAndReturn: (SoundFontEntry) -> Unit,
+    expandedPresetNames: List<String> = emptyList(),
+    expandedEntryId: String? = null,
+    onSelectPreset: (Int) -> Unit = {},
+    onLoadPresetAndReturn: (Int) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -315,49 +319,86 @@ fun SoundFontLibrarySheet(
                 }
             }
         } else {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                when (visor) {
-                    LibraryVisorStyle.WORKSTATION -> WorkstationVisor(
-                        items = visibleItems,
-                        selectedId = selectedEntry?.id,
-                        selectedEntry = selectedEntry,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.DIGITAL_DESK -> DigitalDeskVisor(
-                        items = visibleItems,
-                        selectedId = selectedEntry?.id,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.VINTAGE_RACK -> VintageRackVisor(
-                        items = visibleItems,
-                        selectedId = selectedEntry?.id,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.RETRO_LCD -> RetroLcdVisor(
-                        items = visibleItems,
-                        selectedId = selectedEntry?.id,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
-                    LibraryVisorStyle.STAGE_PADS -> StagePadsVisor(
-                        items = visibleItems,
-                        selectedId = selectedEntry?.id,
-                        accent = accentColor,
-                        onSelect = onSelect,
-                        onLoad = onLoadAndReturn,
-                        onToggleFavorite = onToggleFavorite
-                    )
+            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (visor) {
+                        LibraryVisorStyle.WORKSTATION -> WorkstationVisor(
+                            items = visibleItems,
+                            selectedId = selectedEntry?.id,
+                            selectedEntry = selectedEntry,
+                            accent = accentColor,
+                            onSelect = onSelect,
+                            onLoad = onLoadAndReturn,
+                            onToggleFavorite = onToggleFavorite
+                        )
+                        LibraryVisorStyle.DIGITAL_DESK -> DigitalDeskVisor(
+                            items = visibleItems,
+                            selectedId = selectedEntry?.id,
+                            accent = accentColor,
+                            onSelect = onSelect,
+                            onLoad = onLoadAndReturn,
+                            onToggleFavorite = onToggleFavorite
+                        )
+                        LibraryVisorStyle.VINTAGE_RACK -> VintageRackVisor(
+                            items = visibleItems,
+                            selectedId = selectedEntry?.id,
+                            accent = accentColor,
+                            onSelect = onSelect,
+                            onLoad = onLoadAndReturn,
+                            onToggleFavorite = onToggleFavorite
+                        )
+                        LibraryVisorStyle.RETRO_LCD -> RetroLcdVisor(
+                            items = visibleItems,
+                            selectedId = selectedEntry?.id,
+                            accent = accentColor,
+                            onSelect = onSelect,
+                            onLoad = onLoadAndReturn,
+                            onToggleFavorite = onToggleFavorite
+                        )
+                        LibraryVisorStyle.STAGE_PADS -> StagePadsVisor(
+                            items = visibleItems,
+                            selectedId = selectedEntry?.id,
+                            accent = accentColor,
+                            onSelect = onSelect,
+                            onLoad = onLoadAndReturn,
+                            onToggleFavorite = onToggleFavorite
+                        )
+                    }
+                }
+                if (expandedEntryId != null && expandedPresetNames.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("PRESETS INTERNOS • ${expandedPresetNames.size}", color = accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            TextButton(onClick = { onLoadPresetAndReturn(0) }) {
+                                Text("USAR E VOLTAR", color = accentColor, fontSize = 10.sp)
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(112.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            itemsIndexed(expandedPresetNames) { index, presetName ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.22f))
+                                        .clickable { onSelectPreset(index) }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(String.format("%02d", index + 1), color = accentColor, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                    Text(presetName, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
