@@ -2116,8 +2116,8 @@ private fun MixerChannelColumn(
         ) {
             Text(
                 when {
-                    !hasSound -> "SEM TIMBRE"
                     !layer.enabled -> "MUTE"
+                    !hasSound -> "SEM TIMBRE"
                     else -> "ON"
                 },
                 color = if (isAudible) Color(0xFF19C37D) else palette.textMuted,
