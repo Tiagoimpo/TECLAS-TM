@@ -6,3 +6,11 @@
 - Concluído nesta etapa: atalho persistente para segundo teclado (duas faixas de teclas lado a lado) e transposição de oitava -2 a +2 aplicada ao teclado virtual do módulo, sem alterar a entrada MIDI externa.
 - Pendências: implementar o arranjador com controles reais de sequência/ritmo; validar compilação Android e conferir a disposição em tela física.
 - Status: Em andamento — teclado duplo e oitava implementados; arranjador e validação de build pendentes.
+
+
+## 002 — Arranjador musical completo
+- Data: 26/12/2026
+- Resumo: transformar a área/aba de arranjo em um arranjador funcional, com bateria e baixo automáticos sincronizados; seleção de ritmos/estilos; BPM e compasso; play/stop; introdução, viradas, variações e finalização; volumes independentes; acompanhamento harmônico guiado pelas notas/acordes tocados no teclado; persistência das configurações; integração com o motor de áudio e roteamento por PART sem interferir no teclado ao vivo nem no MIDI externo.
+- Requisitos técnicos: sequenciador com relógio estável; eventos de nota direcionados a PARTs específicos; bateria e baixo com timbres SF2 selecionáveis; padrões editáveis/expansíveis; transições musicais sincronizadas ao compasso; preservar estéreo, velocity, sustain, pitch bend, mixer, biblioteca SF2 e todas as funções existentes.
+- Etapas: auditar e consolidar a base de áudio mais recente; implementar roteamento de notas por PART; criar motor de padrões/relógio e acompanhamento; integrar controles e interface do arranjador; validar build Android e testar reprodução/controles.
+- Status: Em andamento — especificação registrada; implementação funcional pendente.
