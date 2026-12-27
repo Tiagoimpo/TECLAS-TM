@@ -545,6 +545,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var libraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
+            var libraryPresetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+            var libraryPresetEntryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var showArrangerSheet by remember { mutableStateOf(false) }
@@ -747,19 +749,35 @@ class MainActivity : ComponentActivity() {
                                         refreshLibrary()
                                     }
                                 },
+                                expandedPresetNames = libraryPresetNames,
+                                expandedEntryId = libraryPresetEntryId,
                                 onSelect = { entry ->
                                     selectedLibraryId = entry.id
-                                    // Single tap auditions and activates immediately; double tap confirms and returns.
-                                    loadSf2IntoLayer(selectedLayerState.intValue, entry.filePath, 0)
+                                    val targetLayer = selectedLayerState.intValue
+                                    loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                    val count = layersState.getOrNull(targetLayer)?.presetCount ?: 0
+                                    libraryPresetEntryId = if (count > 1) entry.id else null
+                                    libraryPresetNames = if (count > 1) {
+                                        (0 until count).map { index ->
+                                            runCatching { nativeGetPresetName(targetLayer, index) }.getOrDefault("").ifBlank { "Preset $index" }
+                                        }
+                                    } else emptyList()
+                                },
+                                onSelectPreset = { index ->
+                                    val targetLayer = selectedLayerState.intValue
+                                    applyPresetToLayer(targetLayer, index)
                                 },
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
                                     val targetLayer = selectedLayerState.intValue
+                                    val chosenIndex = if (libraryPresetEntryId == entry.id) {
+                                        layersState.getOrNull(targetLayer)?.presetIndex ?: 0
+                                    } else 0
                                     showLibrarySheet = false
                                     scope.launch(Dispatchers.IO) {
                                         runCatching { sfLibrary.markUsed(entry.id) }
                                         withContext(Dispatchers.Main) {
-                                            loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                            loadSf2IntoLayer(targetLayer, entry.filePath, chosenIndex)
                                         }
                                         refreshLibrary()
                                     }
