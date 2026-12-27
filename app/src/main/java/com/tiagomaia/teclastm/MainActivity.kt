@@ -468,6 +468,18 @@ class MainActivity : ComponentActivity() {
         runCatching { restoreAudioSettings(velCurve = curveToNativeMode(cfg.velocityCurve)) }
         applyEngineConfig(cfg, reinitIfNeeded = false)
 
+        // Factory GM SoundFont is installed into the app library on first launch.
+        val factorySoundFont = runCatching {
+            SoundFontLibrary(this).ensureFactorySoundFont()?.filePath
+        }.getOrNull()
+        if (engineReady && !factorySoundFont.isNullOrBlank()) {
+            runCatching {
+                if (v2Init(cfg.sampleRate.toDouble(), 128)) {
+                    v2LoadSf2(factorySoundFont)
+                }
+            }
+        }
+
         audioStatusState.value = if (engineReady) "Audio: ${cfg.sampleRate / 1000}k/${cfg.bufferFrames}" else "Audio: ERRO"
         layersState.forEach { state ->
             runCatching {
