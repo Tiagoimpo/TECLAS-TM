@@ -94,7 +94,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -422,11 +421,15 @@ class MainActivity : ComponentActivity() {
     private val pickFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            libraryImportingState.value = false
+            libraryImportStatusState.value = "Seleção de pasta cancelada."
+            return@registerForActivityResult
+        }
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
         try {
             contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (error: SecurityException) {
+        } catch (error: Exception) {
             Log.e("TECLAS-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
             libraryImportStatusState.value = "Sem permissão para acessar a pasta: ${error.localizedMessage ?: "acesso negado"}"
             return@registerForActivityResult
@@ -456,11 +459,15 @@ class MainActivity : ComponentActivity() {
     private val pickSf2Launcher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            libraryImportingState.value = false
+            libraryImportStatusState.value = "Seleção de arquivo cancelada."
+            return@registerForActivityResult
+        }
         val layer = pendingPickLayer
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (error: SecurityException) {
+        } catch (error: Exception) {
             Log.e("TECLAS-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
             libraryImportStatusState.value = "Sem permissão para ler o arquivo selecionado."
             return@registerForActivityResult
@@ -814,15 +821,19 @@ class MainActivity : ComponentActivity() {
                                 expandedEntryId = libraryPresetEntryId,
                                 onSelect = { entry ->
                                     selectedLibraryId = entry.id
-                                    val targetLayer = selectedLayerState.intValue
-                                    loadSf2IntoLayer(targetLayer, entry.filePath, 0)
-                                    val count = layersState.getOrNull(targetLayer)?.presetCount ?: 0
-                                    libraryPresetEntryId = if (count > 1) entry.id else null
-                                    libraryPresetNames = if (count > 1) {
-                                        (0 until count).map { index ->
-                                            runCatching { nativeGetPresetName(targetLayer, index) }.getOrDefault("").ifBlank { "Preset $index" }
-                                        }
-                                    } else emptyList()
+                                    if (entry.filePath.endsWith(".wav", ignoreCase = true)) {
+                                        libraryImportStatus = "WAV indexado na Biblioteca. O motor atual carrega SF2; reprodução de WAV ainda não está implementada."
+                                    } else {
+                                        val targetLayer = selectedLayerState.intValue
+                                        loadSf2IntoLayer(targetLayer, entry.filePath, 0)
+                                        val count = layersState.getOrNull(targetLayer)?.presetCount ?: 0
+                                        libraryPresetEntryId = if (count > 1) entry.id else null
+                                        libraryPresetNames = if (count > 1) {
+                                            (0 until count).map { index ->
+                                                runCatching { nativeGetPresetName(targetLayer, index) }.getOrDefault("").ifBlank { "Preset $index" }
+                                            }
+                                        } else emptyList()
+                                    }
                                 },
                                 onSelectPreset = { index ->
                                     val targetLayer = selectedLayerState.intValue
