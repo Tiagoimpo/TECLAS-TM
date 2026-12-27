@@ -79,7 +79,7 @@ fun ArrangerPanel(
         ArrangerCard(palette, "ESTILO DE RITMO") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    ArrangerStyle.entries.take(4).forEach { style ->
+                    ArrangerStyle.values().toList().take(4).forEach { style ->
                         ArrangerButton(style.title, palette, state.style == style, Modifier.weight(1f)) { onStyleChange(style) }
                     }
                 }
