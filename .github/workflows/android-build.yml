@@ -2,7 +2,7 @@ name: Build TECLAS-TM APK
 
 on:
   push:
-    branches: [ main, feat/engine-v2-clean ]
+    branches: [ main, feat/engine-v2-clean, feat/mixer-workstation-layout ]
   workflow_dispatch:
 
 permissions:
