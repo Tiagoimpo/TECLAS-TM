@@ -458,19 +458,38 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val layer = pendingPickLayer
-        updateLayer(layer) { it.copy(presetName = "Importando SF2...") }
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (error: SecurityException) {
+            Log.e("TECLAS-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
+            libraryImportStatusState.value = "Sem permissão para ler o arquivo selecionado."
+            return@registerForActivityResult
+        }
+        libraryImportingState.value = true
+        libraryImportStatusState.value = "Importando arquivo selecionado..."
+        updateLayer(layer) { it.copy(presetName = "Importando arquivo...") }
         ioScope.launch {
-            val libraryEntry = runCatching {
-                SoundFontLibrary(this@MainActivity).importFromUri(uri)
-            }.getOrNull()
-            val copiedPath = libraryEntry?.filePath ?: runCatching {
-                Sf2Storage.copyUriToLayerSf2(this@MainActivity, uri, layer)
-            }.getOrNull()
-            withContext(Dispatchers.Main) {
-                if (copiedPath != null && File(copiedPath).exists() && File(copiedPath).length() > 0L) {
-                    loadSf2IntoLayer(layer, copiedPath, 0)
-                } else {
-                    updateLayer(layer) { it.copy(presetName = "Falha ao abrir SF2", presetCount = 0) }
+            try {
+                val entry = SoundFontLibrary(this@MainActivity).importFromUri(uri)
+                    ?: throw IllegalArgumentException("O arquivo não é um SF2 válido ou WAV legível.")
+                withContext(Dispatchers.Main) {
+                    refreshLibrary()
+                    if (entry.filePath.endsWith(".sf2", ignoreCase = true)) {
+                        loadSf2IntoLayer(layer, entry.filePath, 0)
+                    } else {
+                        libraryImportStatusState.value = "WAV importado para a Biblioteca. Reprodução WAV ainda não está ligada ao motor SF2."
+                    }
+                    if (entry.filePath.endsWith(".sf2", ignoreCase = true)) {
+                        libraryImportStatusState.value = "1 timbre importado: ${entry.title}"
+                    }
+                    libraryImportingState.value = false
+                }
+            } catch (error: Exception) {
+                Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: $uri", error)
+                withContext(Dispatchers.Main) {
+                    libraryImportStatusState.value = "Falha ao importar arquivo: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                    updateLayer(layer) { it.copy(presetName = "Falha na importação", presetCount = 0) }
+                    libraryImportingState.value = false
                 }
             }
         }
@@ -781,7 +800,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onPickFile = {
-                                    if (!libraryImporting) pickSf2Launcher.launch(arrayOf("audio/*", "application/octet-stream", "*/*"))
+                                    if (!libraryImporting) pickSf2Launcher.launch(arrayOf("*/*"))
                                 },
                                 isImporting = libraryImporting,
                                 importProgressText = libraryImportStatus,
