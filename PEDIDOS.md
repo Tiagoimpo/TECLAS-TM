@@ -33,3 +33,12 @@
 
 - Atualização — 27/12/2026: auditoria inicial do relógio identificou risco de rajada de passos quando a thread de áudio atrasasse mais que um intervalo (o agendamento tentava executar imediatamente todos os passos atrasados). Correção aplicada em `AutoArranger.kt`: após atraso acima de um passo, o próximo prazo é reancorado no tempo monotônico atual + duração do passo, evitando catch-up em rajada e mantendo bateria/baixo juntos. Commit: `9429a5f`.
 - Validação desta correção: aguardando GitHub Actions. Próximo ponto da auditoria: validar transições de INTRO/FILL/ENDING e mudança de BPM/compasso durante reprodução; em seguida ampliar edição para variações A/B.
+
+## 003 — Refatoração da tela principal e mixer
+- Data: 26/12/2026
+- Resumo: consolidar navegação, temas e status MIDI em uma única faixa superior; destacar PANIC com divisor; manter ações do lado direito; corrigir distribuição vertical para teclado e mixer sem cortar knobs; diferenciar canais ativos, MUTE e SEM TIMBRE; trocar símbolos musicais genéricos por pictogramas de categoria; integrar o marcador de nível MASTER ao anel.
+- Implementado na branch `feat/mixer-workstation-layout`: barra superior única com MÓDULOS, PALCO, ARRANJO, TIMBRES, MIDI, FADERS, 2º TECLADO, VS (atalho para SPLIT), PANIC destacado, seletor de TEMAS, status MIDI compacto e AJUSTES; removidas as barras duplicadas internas; redistribuída a altura entre teclado e canais; canais sem timbre ou em MUTE ficam atenuados e exibem estado textual; ícones vetoriais próprios para piano, guitarra, órgão, pad e cordas; MASTER substituído por controle circular com arco e marcador integrado.
+- Limitações identificadas nesta versão: CIFRAS e PAUSA aparecem desabilitados porque ainda não existem telas/ações correspondentes no código atual. O indicador MASTER acompanha o nível de volume configurado; ainda não é um medidor de pico de áudio vindo do motor nativo.
+- Preservação: nenhuma alteração no motor Oboe/TinySoundFont, no processamento de notas, nem no roteamento MIDI/CC.
+- Validação: build #264 verde antes da refatoração; compilação da nova versão aguardando GitHub Actions. Teste visual em aparelho ainda pendente.
+- Status: Em andamento — implementação enviada; aguardando build verde e validação visual.
