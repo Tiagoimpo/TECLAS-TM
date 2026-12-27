@@ -25,6 +25,32 @@ class SoundFontLibrary(private val context: Context) {
         File(context.filesDir, "soundfonts").apply { mkdirs() }
     }
 
+    /**
+     * Installs the small factory GM bank from APK assets on first launch and
+     * registers it in the same library used by user-imported SoundFonts.
+     */
+    fun ensureFactorySoundFont(): SoundFontEntry? {
+        val target = File(storageDir, "TECLAS-TM Factory GM.sf2")
+        if (!isValidSf2File(target)) {
+            val temp = File(storageDir, "factory_gm.tmp")
+            runCatching {
+                context.assets.open("soundfonts/TimGM6mb.sf2").use { input ->
+                    FileOutputStream(temp, false).use { output -> input.copyTo(output) }
+                }
+                if (!isValidSf2File(temp)) error("Factory SoundFont asset is invalid")
+                if (target.exists()) target.delete()
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+            }.onFailure {
+                runCatching { temp.delete() }
+                return null
+            }
+        }
+        return registerFile(target)
+    }
+
     fun listAll(): List<SoundFontEntry> {
         val raw = prefs.getString("entries_json", "[]") ?: "[]"
         val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
