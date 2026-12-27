@@ -1,7 +1,9 @@
 package com.tiagomaia.teclastm
 
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import kotlin.math.max
 
@@ -32,7 +34,9 @@ class AutoArranger(
     private data class Hit(val step: Int, val note: Int, val velocity: Int)
     private data class ActiveNote(val id: Long, val part: Int, val note: Int)
 
-    private val handler = Handler(Looper.getMainLooper())
+    private val clockThread = HandlerThread("TM-Arranger-AudioClock", Process.THREAD_PRIORITY_AUDIO).apply { start() }
+    private val handler = Handler(clockThread.looper)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val activeNotes = mutableMapOf<Long, ActiveNote>()
     private var nextNoteId = 1L
     private var playing = false
@@ -43,6 +47,8 @@ class AutoArranger(
     private var drumLevel = 1f
     private var bassLevel = 0.85f
     private var chordRoot = 0
+    private var chordQuality = "maj"
+    private var chordLabel = "C"
     private var chordHeld = emptySet<Int>()
     private var step = 0
     private var bar = 0
@@ -83,11 +89,48 @@ class AutoArranger(
     @Synchronized
     fun updateChord(notes: Set<Int>) {
         chordHeld = notes.map { it.coerceIn(0, 127) }.toSet()
-        if (chordHeld.isNotEmpty()) {
-            val lowest = chordHeld.minOrNull() ?: 48
-            chordRoot = lowest % 12
+        if (chordHeld.isEmpty()) return
+        val pitchClasses = chordHeld.map { it % 12 }.toSet()
+        val bassPitch = (chordHeld.minOrNull() ?: 48) % 12
+        val templates = listOf(
+            Triple("maj7", setOf(0, 4, 7, 11), 4),
+            Triple("7", setOf(0, 4, 7, 10), 4),
+            Triple("m7", setOf(0, 3, 7, 10), 3),
+            Triple("maj", setOf(0, 4, 7), 4),
+            Triple("m", setOf(0, 3, 7), 3),
+            Triple("dim", setOf(0, 3, 6), 3),
+            Triple("aug", setOf(0, 4, 8), 4),
+            Triple("sus4", setOf(0, 5, 7), 5),
+            Triple("sus2", setOf(0, 2, 7), 2)
+        )
+        var bestScore = Int.MIN_VALUE
+        var bestRoot = bassPitch
+        var bestQuality = "maj"
+        for (root in 0..11) {
+            val relative = pitchClasses.map { (it - root + 12) % 12 }.toSet()
+            for ((quality, intervals, _) in templates) {
+                val matched = intervals.count { it in relative }
+                val extra = relative.count { it !in intervals }
+                val missing = intervals.size - matched
+                val bassBonus = if (root == bassPitch) 2 else 0
+                val score = matched * 4 - missing * 3 - extra + bassBonus
+                if (score > bestScore) {
+                    bestScore = score
+                    bestRoot = root
+                    bestQuality = quality
+                }
+            }
+        }
+        chordRoot = bestRoot
+        chordQuality = bestQuality
+        val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+        chordLabel = names[chordRoot] + when (chordQuality) {
+            "maj" -> ""; else -> chordQuality
         }
     }
+
+    @Synchronized
+    fun currentChordLabel(): String = chordLabel
 
     @Synchronized
     fun start(withIntro: Boolean = true) {
@@ -100,7 +143,7 @@ class AutoArranger(
         pendingFill = false
         pendingEnding = false
         nextTickNs = SystemClock.elapsedRealtimeNanos()
-        onPlaybackChanged(true)
+        mainHandler.post { onPlaybackChanged(true) }
         handler.removeCallbacks(clock)
         handler.post(clock)
     }
@@ -112,7 +155,7 @@ class AutoArranger(
         handler.removeCallbacks(clock)
         activeNotes.values.toList().forEach { onNoteOff(it.part, it.note) }
         activeNotes.clear()
-        onPlaybackChanged(false)
+        mainHandler.post { onPlaybackChanged(false) }
     }
 
     @Synchronized
@@ -143,6 +186,13 @@ class AutoArranger(
 
     @Synchronized
     fun isPlaying(): Boolean = playing
+
+    @Synchronized
+    fun close() {
+        stop()
+        handler.removeCallbacksAndMessages(null)
+        clockThread.quitSafely()
+    }
 
     private fun stepDurationNs(): Long = 60_000_000_000L / (bpm.toLong() * 4L)
 
@@ -260,8 +310,14 @@ class AutoArranger(
             else -> mapOf(0 to 0, 4 to 0, 8 to 7, 12 to 0)
         }
         val offset = offsets[s] ?: return
-        val passing = if (section == ArrangerSection.MAIN_B && s == 12) 2 else offset
-        emit(bassPart, bassNote(passing), if (offset == 0) 100 else 82, 2.8f)
+        val interval = when {
+            section == ArrangerSection.MAIN_B && s == 12 -> if (chordQuality.startsWith("m")) 3 else 4
+            offset == 7 -> 7
+            style == ArrangerStyle.SAMBA && s == 3 -> 7
+            else -> 0
+        }
+        val velocity = if (offset == 0) 100 else 82
+        emit(bassPart, bassNote(interval), velocity, 0.88f)
     }
 
     private fun bassNote(interval: Int): Int = (36 + chordRoot + interval).coerceIn(28, 55)
