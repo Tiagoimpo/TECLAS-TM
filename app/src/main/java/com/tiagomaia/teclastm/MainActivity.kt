@@ -1598,6 +1598,10 @@ private fun StageScreen(
             MiniBtn("MIDI", palette, true, onOpenAudioMidi)
             MiniBtn(if (showKnobsRack) "FADERS ON" else "FADERS", palette, true, onToggleKnobsRack)
             MiniBtn(if (secondKeyboardVisible) "2º KB ON" else "2º TECLADO", palette, true, onToggleSecondKeyboard)
+            KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
+            MiniBtn("−", palette, moduleOctave > -2) { onChangeModuleOctave(-1) }
+            Text("${if (moduleOctave > 0) "+" else ""}${moduleOctave} OIT", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            MiniBtn("+", palette, moduleOctave < 2) { onChangeModuleOctave(1) }
             MiniBtn(if (splitMode) "VS ON" else "VS", palette, true, onToggleSplitMode)
             MiniBtn("CIFRAS", palette, false) {}
             Box(Modifier.width(1.dp).height(22.dp).background(Color(0xFFB45353)))
@@ -1617,6 +1621,15 @@ private fun StageScreen(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 94.dp)
+            )
+            Text(
+                text = audioStatus,
+                color = palette.textMuted,
+                fontSize = 8.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 58.dp)
             )
             MiniBtn("AJUSTES", palette, true, onOpenAudioMidi)
             MiniBtn("PAUSA", palette, false) {}
