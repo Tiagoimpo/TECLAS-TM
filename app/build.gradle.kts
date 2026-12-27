@@ -12,8 +12,8 @@ android {
         applicationId = "com.tiagomaia.teclastm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 94
-        versionName = "1.2.0 (94)"
+        versionCode = 95
+        versionName = "1.2.1 (95)"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
