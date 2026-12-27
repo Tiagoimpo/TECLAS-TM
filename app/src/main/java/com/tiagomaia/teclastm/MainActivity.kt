@@ -657,6 +657,7 @@ class MainActivity : ComponentActivity() {
                             bassLock = arrangerBassLock,
                             bar = arrangerBar,
                             step = arrangerStep,
+                            chordLabel = liveChordLabelState.value,
                             onPlay = { arrangerPlaying = !arrangerPlaying },
                             onBpm = { arrangerBpm = it.coerceIn(45, 180) },
                             onStyle = { arrangerStyle = it.coerceIn(0, 4); arrangerPlaying = false },
@@ -1719,6 +1720,7 @@ private fun ArrangerSheet(
     bassLock: Boolean,
     bar: Int,
     step: Int,
+    chordLabel: String,
     onPlay: () -> Unit,
     onBpm: (Int) -> Unit,
     onStyle: (Int) -> Unit,
@@ -1748,8 +1750,14 @@ private fun ArrangerSheet(
                     TextButton(onClick = onClose) { Text("FECHAR") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("BAR ${bar + 1} • ${sections[section]}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                    Text("BEAT ${(step / 2) + 1}", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("BAR ${bar + 1} • MAIN_${if (section in 3..7) "B" else "A"} • ${sections[section]}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        Text("ACORDE: $chordLabel", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(11.dp).clip(CircleShape).background(if (playing && step % 2 == 0) Color(0xFF34D399) else palette.surfaceAlt))
+                        Text("BEAT ${(step / 2) + 1}", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = onPlay) { Text(if (playing) "STOP" else "PLAY") }
