@@ -221,7 +221,7 @@ class AutoArranger(
             if (step >= 16) {
                 step = 0
                 bar++
-                if (section == ArrangerSection.INTRO) section = ArrangerSection.MAIN_A
+                if (section == ArrangerSection.INTRO) section = if (selectedVariationB) ArrangerSection.MAIN_B else ArrangerSection.MAIN_A
                 if (section == ArrangerSection.FILL) section = returnAfterFill
                 if (section == ArrangerSection.ENDING) {
                     stop()
@@ -260,16 +260,42 @@ class AutoArranger(
 
     private fun playDrumsForStep(s: Int) {
         val hits = when (section) {
-            ArrangerSection.INTRO -> if (s % 4 == 0) listOf(Hit(s, 42, 38)) else emptyList()
+            ArrangerSection.INTRO -> introPattern(style, s)
             ArrangerSection.FILL -> fillPattern(style, s)
-            ArrangerSection.ENDING -> when (s) {
-                0 -> listOf(Hit(s, 36, 112), Hit(s, 49, 108))
-                8 -> listOf(Hit(s, 38, 100))
-                else -> emptyList()
-            }
+            ArrangerSection.ENDING -> endingPattern(style, s)
             else -> drumPattern(style, s, section == ArrangerSection.MAIN_B)
         }
         hits.forEach { emit(drumPart, it.note, it.velocity, 0.22f) }
+    }
+
+    private fun introPattern(style: ArrangerStyle, step: Int): List<Hit> {
+        val hits = mutableListOf<Hit>()
+        fun hit(note: Int, velocity: Int) { hits += Hit(step, note, velocity) }
+        when (style) {
+            ArrangerStyle.POP -> { if (step in setOf(0,4,8,12)) hit(42, if (step < 8) 38 else 58); if (step == 8) hit(36,72); if (step == 12) hit(38,78); if (step == 14) hit(45,88); if (step == 15) hit(49,104) }
+            ArrangerStyle.ROCK -> { if (step in setOf(0,4,8,12)) hit(42,48); if (step == 8) hit(36,78); if (step == 12) hit(38,84); if (step in setOf(13,14)) hit(45,72 + (step-13)*12); if (step == 15) hit(49,112) }
+            ArrangerStyle.FORRO -> { if (step % 2 == 1) hit(54, if (step > 7) 62 else 42); if (step == 8) hit(36,78); if (step == 12) hit(38,82); if (step == 14) hit(54,94); if (step == 15) hit(56,104) }
+            ArrangerStyle.SERTANEJO -> { if (step in setOf(2,6,10,14)) hit(42,46+step); if (step == 8) hit(36,76); if (step == 12) hit(38,80); if (step == 15) hit(49,108) }
+            ArrangerStyle.GOSPEL -> { if (step in setOf(0,4,8,12)) hit(42,42+step); if (step == 8) hit(36,76); if (step == 12) hit(38,84); if (step == 14) hit(46,82); if (step == 15) hit(49,112) }
+            ArrangerStyle.SAMBA -> { if (step % 2 == 1) hit(54,42+step); if (step in setOf(6,10,14)) hit(56,54+step); if (step == 8) hit(36,80); if (step == 12) hit(40,82); if (step == 15) hit(56,108) }
+            ArrangerStyle.REGGAE -> { if (step in setOf(2,6,10,14)) hit(42,44+step); if (step == 8) hit(36,76); if (step == 12) hit(37,80); if (step == 15) hit(49,108) }
+        }
+        return hits
+    }
+
+    private fun endingPattern(style: ArrangerStyle, step: Int): List<Hit> {
+        val hits = mutableListOf<Hit>()
+        fun hit(note: Int, velocity: Int) { hits += Hit(step, note, velocity) }
+        when (style) {
+            ArrangerStyle.POP -> { if (step == 0) { hit(36,112); hit(49,106) }; if (step == 8) hit(38,88); if (step == 12) hit(45,76) }
+            ArrangerStyle.ROCK -> { if (step == 0) { hit(36,118); hit(49,112) }; if (step == 4) hit(38,92); if (step == 8) hit(36,104); if (step == 12) hit(49,98) }
+            ArrangerStyle.FORRO -> { if (step == 0) { hit(36,112); hit(54,96) }; if (step == 4 || step == 12) hit(54,68); if (step == 8) hit(38,90) }
+            ArrangerStyle.SERTANEJO -> { if (step == 0) { hit(36,112); hit(49,108) }; if (step == 8) hit(38,92); if (step == 12) hit(50,86) }
+            ArrangerStyle.GOSPEL -> { if (step == 0) { hit(36,114); hit(49,108) }; if (step == 4) hit(38,82); if (step == 8) hit(38,94); if (step == 12) hit(49,96) }
+            ArrangerStyle.SAMBA -> { if (step == 0) { hit(36,108); hit(56,104) }; if (step == 4 || step == 12) hit(40,82); if (step == 8) hit(56,90) }
+            ArrangerStyle.REGGAE -> { if (step == 0) { hit(36,110); hit(49,104) }; if (step == 8) hit(37,86); if (step == 12) hit(38,92) }
+        }
+        return hits
     }
 
     private fun fillPattern(style: ArrangerStyle, step: Int): List<Hit> {
@@ -411,7 +437,14 @@ class AutoArranger(
     }
 
     private fun playBassForStep(s: Int) {
-        if (section == ArrangerSection.INTRO) return
+        if (section == ArrangerSection.INTRO) {
+            when (s) {
+                8 -> emit(bassPart, bassNote(0), 58, 0.72f)
+                12 -> emit(bassPart, bassNote(7), 66, 0.72f)
+                14 -> emit(bassPart, bassNote(0), 72, 0.45f)
+            }
+            return
+        }
         if (section == ArrangerSection.FILL) {
             if (s == 12 || s == 14) emit(bassPart, bassNote(7), 72, 1.4f)
             return
