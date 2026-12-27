@@ -767,6 +767,14 @@ class MainActivity : ComponentActivity() {
                                     val targetLayer = selectedLayerState.intValue
                                     applyPresetToLayer(targetLayer, index)
                                 },
+                                onLoadPresetAndReturn = { index ->
+                                    val targetLayer = selectedLayerState.intValue
+                                    applyPresetToLayer(targetLayer, index)
+                                    val entry = libraryItems.firstOrNull { it.id == libraryPresetEntryId }
+                                    if (entry != null) scope.launch(Dispatchers.IO) { runCatching { sfLibrary.markUsed(entry.id) } }
+                                    showLibrarySheet = false
+                                    refreshLibrary()
+                                },
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
                                     val targetLayer = selectedLayerState.intValue
