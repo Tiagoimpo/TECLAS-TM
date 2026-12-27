@@ -231,31 +231,31 @@ class SoundFontLibrary(private val context: Context) {
 
     fun importFromUri(uri: Uri): SoundFontEntry? {
         val displayName = queryDisplayName(uri) ?: "imported.sf2"
-        val safeName = sanitizeSf2Name(displayName)
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+        if (extension != "sf2" && extension != "wav") {
+            throw IllegalArgumentException("Formato não suportado. Selecione um arquivo SF2 ou WAV.")
+        }
+        val safeName = sanitizeMediaName(displayName, extension)
         val staging = File(storageDir, "tmp_${System.nanoTime()}_$safeName")
         val bytesCopied = context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(staging).use { output -> input.copyTo(output) }
-        } ?: return null
-
-        if (bytesCopied <= 0L || !isValidSf2File(staging)) {
-            runCatching { staging.delete() }
-            return null
+            FileOutputStream(staging, false).use { output -> input.copyTo(output) }
+        } ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado.")
+        if (bytesCopied <= 0L || !isValidLibraryFile(staging, extension)) {
+            staging.delete()
+            throw IllegalArgumentException("O arquivo selecionado está vazio ou inválido.")
         }
-
-        val dest = uniqueDestFile(safeName, staging.length())
-        if (dest.canonicalPath != staging.canonicalPath) {
-            if (dest.exists() && isValidSf2File(dest)) {
-                runCatching { staging.delete() }
-            } else {
-                if (dest.exists()) runCatching { dest.delete() }
-                staging.renameTo(dest)
+        val destination = uniqueMediaDestFile(safeName, bytesCopied)
+        if (destination.exists() && isValidLibraryFile(destination, extension)) {
+            staging.delete()
+        } else {
+            if (destination.exists()) destination.delete()
+            if (!staging.renameTo(destination)) {
+                staging.copyTo(destination, overwrite = true)
+                staging.delete()
             }
         }
-        if (!isValidSf2File(dest)) return null
-        return upsertEntry(
-            title = dest.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "SoundFont" },
-            file = dest
-        )
+        return registerMediaFile(destination)
+            ?: throw IllegalStateException("Não foi possível registrar o arquivo na Biblioteca.")
     }
 
     fun toggleFavorite(id: String) {
