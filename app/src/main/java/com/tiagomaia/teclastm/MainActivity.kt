@@ -481,6 +481,29 @@ class MainActivity : ComponentActivity() {
             var showAudioMidiSheet by remember { mutableStateOf(false) }
             var moduleMasterVolume by remember { mutableStateOf(prefs.getFloat("module_master_vol", 0.9f).coerceIn(0f, 1f)) }
             var activeMainTab by remember { mutableIntStateOf(0) }
+            var arrangerState by remember {
+                val savedStyle = runCatching {
+                    ArrangerStyle.valueOf(prefs.getString("arranger_style", ArrangerStyle.POP.name) ?: ArrangerStyle.POP.name)
+                }.getOrDefault(ArrangerStyle.POP)
+                val savedDrumPart = prefs.getInt("arranger_drum_part", 10).coerceIn(4, 11)
+                val savedBassPart = prefs.getInt("arranger_bass_part", 11).coerceIn(4, 11).let {
+                    if (it == savedDrumPart) if (it == 11) 10 else it + 1 else it
+                }
+                arrangerDrumPartCache = savedDrumPart
+                arrangerBassPartCache = savedBassPart
+                mutableStateOf(
+                    ArrangerUiState(
+                        style = savedStyle,
+                        bpm = prefs.getInt("arranger_bpm", 110).coerceIn(40, 240),
+                        playing = arrangerPlayingState.value,
+                        drumPart = savedDrumPart,
+                        bassPart = savedBassPart,
+                        drumLevel = prefs.getFloat("arranger_drum_level", 1f).coerceIn(0f, 1f),
+                        bassLevel = prefs.getFloat("arranger_bass_level", 0.85f).coerceIn(0f, 1f),
+                        chordLabel = arrangerChordLabelState.value
+                    )
+                )
+            }
             var masterVolume by remember {
                 val v = prefs.getFloat("master_vol", 0.9f).coerceIn(0f, 1f)
                 masterVolumeCache = v
@@ -497,6 +520,37 @@ class MainActivity : ComponentActivity() {
             var visorStyle by remember {
                 val savedVisor = prefs.getString("visor_style", VisorStyle.OLED_PRO.name)
                 mutableStateOf(runCatching { VisorStyle.valueOf(savedVisor ?: "") }.getOrDefault(VisorStyle.OLED_PRO))
+            }
+
+            LaunchedEffect(
+                arrangerState.style, arrangerState.bpm, arrangerState.drumPart, arrangerState.bassPart,
+                arrangerState.drumLevel, arrangerState.bassLevel
+            ) {
+                arrangerDrumPartCache = arrangerState.drumPart
+                arrangerBassPartCache = arrangerState.bassPart
+                autoArranger.configure(
+                    tempo = arrangerState.bpm,
+                    rhythm = arrangerState.style,
+                    drums = arrangerState.drumPart,
+                    bass = arrangerState.bassPart,
+                    drumsLevel = arrangerState.drumLevel,
+                    bassLevelValue = arrangerState.bassLevel
+                )
+                prefs.edit()
+                    .putString("arranger_style", arrangerState.style.name)
+                    .putInt("arranger_bpm", arrangerState.bpm)
+                    .putInt("arranger_drum_part", arrangerState.drumPart)
+                    .putInt("arranger_bass_part", arrangerState.bassPart)
+                    .putFloat("arranger_drum_level", arrangerState.drumLevel)
+                    .putFloat("arranger_bass_level", arrangerState.bassLevel)
+                    .apply()
+            }
+
+            LaunchedEffect(arrangerPlayingState.value, arrangerChordLabelState.value) {
+                arrangerState = arrangerState.copy(
+                    playing = arrangerPlayingState.value,
+                    chordLabel = arrangerChordLabelState.value
+                )
             }
 
             LaunchedEffect(Unit) {
@@ -689,11 +743,25 @@ class MainActivity : ComponentActivity() {
                         activeMainTab = activeMainTab,
                         onSelectMainTab = { tab ->
                             activeMainTab = tab
-                            selectedLayerState.intValue = if (tab == 0) 4 else 0
-                            val activeGroup = if (tab == 0) moduleLayersState else layersState
-                            val inactiveGroup = if (tab == 0) layersState else moduleLayersState
-                            inactiveGroup.forEach { nativeSetLayerEnabled(it.index, false) }
-                            activeGroup.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                            val useModule = tab != 1
+                            selectedLayerState.intValue = when (tab) {
+                                0 -> 4
+                                1 -> 0
+                                else -> arrangerState.drumPart
+                            }
+                            nativeSetLiveGroup(if (useModule) 1 else 0)
+                            if (tab == 1 && arrangerPlayingState.value) {
+                                layersState.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                                moduleLayersState.forEach { layer ->
+                                    val keepForArranger = layer.index == arrangerState.drumPart || layer.index == arrangerState.bassPart
+                                    nativeSetLayerEnabled(layer.index, keepForArranger)
+                                }
+                            } else {
+                                val activeGroup = if (useModule) moduleLayersState else layersState
+                                val inactiveGroup = if (useModule) layersState else moduleLayersState
+                                inactiveGroup.forEach { nativeSetLayerEnabled(it.index, false) }
+                                activeGroup.forEach { nativeSetLayerEnabled(it.index, it.enabled) }
+                            }
                         },
                         moduleMasterVolume = moduleMasterVolume,
                         onModuleMasterVolumeChange = { vol ->
@@ -806,9 +874,53 @@ class MainActivity : ComponentActivity() {
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
                                 nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
+                                updateArrangerChord(transposed, true)
                             } else {
                                 nativeNoteOff(transposed)
+                                updateArrangerChord(transposed, false)
                             }
+                        },
+                        arrangerState = arrangerState,
+                        onArrangerStyleChange = { style -> arrangerState = arrangerState.copy(style = style) },
+                        onArrangerTempoChange = { bpm -> arrangerState = arrangerState.copy(bpm = bpm.coerceIn(40, 240)) },
+                        onArrangerStart = { withIntro ->
+                            nativeSetLayerEnabled(arrangerState.drumPart, true)
+                            nativeSetLayerEnabled(arrangerState.bassPart, true)
+                            autoArranger.configure(
+                                tempo = arrangerState.bpm, rhythm = arrangerState.style,
+                                drums = arrangerState.drumPart, bass = arrangerState.bassPart,
+                                drumsLevel = arrangerState.drumLevel, bassLevelValue = arrangerState.bassLevel
+                            )
+                            nativeSetArrangerParts(arrangerState.drumPart, arrangerState.bassPart, true)
+                            autoArranger.start(withIntro)
+                        },
+                        onArrangerStop = { autoArranger.stop() },
+                        onArrangerFill = { autoArranger.requestFill() },
+                        onArrangerVariation = { autoArranger.toggleVariation() },
+                        onArrangerEnding = { autoArranger.requestEnding() },
+                        onArrangerDrumPartChange = { part ->
+                            val bass = if (part == arrangerState.bassPart) if (part == 11) 10 else part + 1 else arrangerState.bassPart
+                            arrangerState = arrangerState.copy(drumPart = part, bassPart = bass)
+                            nativeSetLayerEnabled(part, true)
+                            nativeSetLayerEnabled(bass, true)
+                        },
+                        onArrangerBassPartChange = { part ->
+                            val drums = if (part == arrangerState.drumPart) if (part == 11) 10 else part + 1 else arrangerState.drumPart
+                            arrangerState = arrangerState.copy(bassPart = part, drumPart = drums)
+                            nativeSetLayerEnabled(part, true)
+                            nativeSetLayerEnabled(drums, true)
+                        },
+                        onArrangerDrumLevelChange = { level -> arrangerState = arrangerState.copy(drumLevel = level.coerceIn(0f, 1f)) },
+                        onArrangerBassLevelChange = { level -> arrangerState = arrangerState.copy(bassLevel = level.coerceIn(0f, 1f)) },
+                        onPickArrangerDrumSound = {
+                            selectedLayerState.intValue = arrangerState.drumPart
+                            pendingPickLayer = arrangerState.drumPart
+                            libraryLayer = arrangerState.drumPart
+                        },
+                        onPickArrangerBassSound = {
+                            selectedLayerState.intValue = arrangerState.bassPart
+                            pendingPickLayer = arrangerState.bassPart
+                            libraryLayer = arrangerState.bassPart
                         }
                     )
                 }
