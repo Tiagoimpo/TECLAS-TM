@@ -263,32 +263,83 @@ class AutoArranger(
 
     private fun drumPattern(style: ArrangerStyle, s: Int, variationB: Boolean): List<Hit> {
         val hits = mutableListOf<Hit>()
-        fun add(note: Int, velocity: Int) { hits += Hit(s, note, velocity) }
-        val kick = when (style) {
-            ArrangerStyle.POP -> setOf(0, 8)
-            ArrangerStyle.ROCK -> setOf(0, 6, 8, 14)
-            ArrangerStyle.FORRO -> setOf(0, 6, 8, 14)
-            ArrangerStyle.SERTANEJO -> setOf(0, 8, 10)
-            ArrangerStyle.GOSPEL -> setOf(0, 8)
-            ArrangerStyle.SAMBA -> setOf(0, 6, 8, 14)
-            ArrangerStyle.REGGAE -> setOf(0, 8)
-        }
-        val snare = when (style) {
-            ArrangerStyle.FORRO, ArrangerStyle.SERTANEJO -> setOf(4, 12)
-            ArrangerStyle.SAMBA -> setOf(4, 12)
-            ArrangerStyle.REGGAE -> setOf(4, 12)
-            else -> setOf(4, 12)
-        }
-        if (s in kick || (variationB && style != ArrangerStyle.REGGAE && s == 14)) add(36, 104)
-        if (s in snare) add(if (style == ArrangerStyle.SAMBA) 40 else 38, 94)
+        fun add(note: Int, velocity: Int) { hits += Hit(s, note, velocity.coerceIn(1, 127)) }
+
+        val kickSteps: Set<Int>
+        val snareSteps: Set<Int>
+        val hatSteps: Set<Int>
+        val openHatSteps: Set<Int>
         when (style) {
-            ArrangerStyle.REGGAE -> if (s % 4 == 2) add(42, 58)
-            ArrangerStyle.SAMBA -> if (s % 2 == 1) add(42, 66)
-            ArrangerStyle.FORRO -> if (s % 2 == 0) add(42, 62)
-            else -> if (s % 2 == 0) add(42, if (variationB) 76 else 62)
+            ArrangerStyle.POP -> {
+                kickSteps = setOf(0, 8, 10)
+                snareSteps = setOf(4, 12)
+                hatSteps = (0..15).filter { it % 2 == 0 }.toSet()
+                openHatSteps = setOf(14)
+            }
+            ArrangerStyle.ROCK -> {
+                kickSteps = setOf(0, 6, 8, 14)
+                snareSteps = setOf(4, 12)
+                hatSteps = (0..15).filter { it % 2 == 0 }.toSet()
+                openHatSteps = setOf(7, 15)
+            }
+            ArrangerStyle.FORRO -> {
+                kickSteps = setOf(0, 6, 8, 14)
+                snareSteps = setOf(4, 12)
+                hatSteps = setOf(2, 6, 10, 14)
+                openHatSteps = emptySet()
+            }
+            ArrangerStyle.SERTANEJO -> {
+                kickSteps = setOf(0, 8, 10)
+                snareSteps = setOf(4, 12)
+                hatSteps = setOf(2, 6, 10, 14)
+                openHatSteps = setOf(14)
+            }
+            ArrangerStyle.GOSPEL -> {
+                kickSteps = setOf(0, 7, 8, 14)
+                snareSteps = setOf(4, 12)
+                hatSteps = (0..15).filter { it % 2 == 0 }.toSet()
+                openHatSteps = setOf(15)
+            }
+            ArrangerStyle.SAMBA -> {
+                kickSteps = setOf(0, 3, 6, 8, 11, 14)
+                snareSteps = setOf(4, 12)
+                hatSteps = setOf(1, 3, 5, 7, 9, 11, 13, 15)
+                openHatSteps = emptySet()
+            }
+            ArrangerStyle.REGGAE -> {
+                kickSteps = setOf(0, 10)
+                snareSteps = setOf(4, 12)
+                hatSteps = setOf(2, 6, 10, 14)
+                openHatSteps = emptySet()
+            }
         }
-        if (variationB && s in setOf(3, 7, 11, 15)) add(46, 72)
-        if (s == 0 && variationB) add(49, 84)
+
+        if (s in kickSteps || (variationB && style != ArrangerStyle.REGGAE && s == 14)) {
+            add(36, if (s == 0 || s == 8) 112 else 88)
+        }
+        if (s in snareSteps) {
+            add(if (style == ArrangerStyle.SAMBA) 40 else 38, if (s == 4) 98 else 91)
+        } else if (variationB && s in setOf(3, 11, 15)) {
+            add(38, 48) // ghost notes nas respostas da variação B
+        }
+
+        if (s in hatSteps) {
+            val accented = s % 4 == 0
+            add(42, if (accented) 68 else 48)
+        }
+        if (s in openHatSteps) add(46, 76)
+
+        when (style) {
+            ArrangerStyle.FORRO -> if (s % 2 == 1) add(54, if (s % 4 == 1) 62 else 48)
+            ArrangerStyle.SAMBA -> {
+                if (s % 2 == 1) add(54, 58)
+                if (s in setOf(2, 6, 10, 14)) add(56, 64)
+            }
+            ArrangerStyle.REGGAE -> if (s in setOf(4, 12)) add(37, 72)
+            ArrangerStyle.SERTANEJO -> if (variationB && s in setOf(6, 14)) add(37, 62)
+            else -> Unit
+        }
+        if (variationB && s == 0) add(49, 88)
         return hits
     }
 
