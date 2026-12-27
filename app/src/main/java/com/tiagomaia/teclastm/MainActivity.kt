@@ -1125,6 +1125,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeSetSustain(down: Boolean)
     external fun nativeNoteOn(note: Int, velocity: Int)
     external fun nativeNoteOff(note: Int)
+    external fun nativeNoteOnLayer(layer: Int, note: Int, velocity: Int)
+    external fun nativeNoteOffLayer(layer: Int, note: Int)
     external fun nativeAllNotesOff()
     external fun nativeGetXRuns(): Int
     external fun nativeGetPresetCount(layer: Int): Int
