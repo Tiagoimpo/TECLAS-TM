@@ -214,7 +214,7 @@ public:
         }
         int sfontId = fluid_synth_sfload(synth, path, 1);
         if (sfontId == FLUID_FAILED) {
-            LOGE("FluidSynth falha ao carregar SF2 na camada %d: %s", layer, path);
+            LOGE("slot=L%d arquivo=%s sucesso=false erro=sfload", layer + 1, path);
             delete_fluid_synth(synth);
             delete_fluid_settings(settings);
             return false;
@@ -234,9 +234,23 @@ public:
                 presets.push_back(info);
             }
         }
-        int safePreset = presets.empty() ? 0 : std::clamp(presetIndex, 0, static_cast<int>(presets.size()) - 1);
-        if (!presets.empty()) {
-            fluid_synth_program_select(synth, 0, sfontId, presets[safePreset].bank, presets[safePreset].program);
+        if (presets.empty()) {
+            LOGE("slot=L%d arquivo=%s sucesso=false erro=sem_presets", layer + 1, path);
+            delete_fluid_synth(synth);
+            delete_fluid_settings(settings);
+            return false;
+        }
+        const int safePreset = std::clamp(presetIndex, 0, static_cast<int>(presets.size()) - 1);
+        const auto& selectedPreset = presets[static_cast<size_t>(safePreset)];
+        const int programResult = fluid_synth_program_select(
+            synth, 0, sfontId, selectedPreset.bank, selectedPreset.program
+        );
+        if (programResult != FLUID_OK) {
+            LOGE("slot=L%d arquivo=%s bank=%d program=%d sucesso=false erro=program_select",
+                 layer + 1, path, selectedPreset.bank, selectedPreset.program);
+            delete_fluid_synth(synth);
+            delete_fluid_settings(settings);
+            return false;
         }
 
         fluid_settings_t* oldSettings = nullptr;
