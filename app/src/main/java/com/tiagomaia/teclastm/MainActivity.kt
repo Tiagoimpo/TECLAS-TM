@@ -455,6 +455,8 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(runCatching { KeyboardPreset.valueOf(savedKey ?: "") }.getOrDefault(KeyboardPreset.COMPACT_22))
             }
             var splitMode by remember { mutableStateOf(prefs.getBoolean("split_mode", false)) }
+            var secondKeyboardVisible by remember { mutableStateOf(prefs.getBoolean("second_keyboard_visible", false)) }
+            var moduleOctave by remember { mutableIntStateOf(prefs.getInt("module_octave", 0).coerceIn(-2, 2)) }
             var showKnobsRack by remember { mutableStateOf(true) }
             var visorStyle by remember {
                 val savedVisor = prefs.getString("visor_style", VisorStyle.OLED_PRO.name)
@@ -679,6 +681,16 @@ class MainActivity : ComponentActivity() {
                             prefs.edit().putString("kb_preset", preset.name).apply()
                         },
                         splitMode = splitMode,
+                        secondKeyboardVisible = secondKeyboardVisible,
+                        onToggleSecondKeyboard = {
+                            secondKeyboardVisible = !secondKeyboardVisible
+                            prefs.edit().putBoolean("second_keyboard_visible", secondKeyboardVisible).apply()
+                        },
+                        moduleOctave = moduleOctave,
+                        onChangeModuleOctave = { delta ->
+                            moduleOctave = (moduleOctave + delta).coerceIn(-2, 2)
+                            prefs.edit().putInt("module_octave", moduleOctave).apply()
+                        },
                         onToggleSplitMode = {
                             splitMode = !splitMode
                             prefs.edit().putBoolean("split_mode", splitMode).apply()
@@ -1348,6 +1360,10 @@ private fun StageScreen(
     keyboardPreset: KeyboardPreset,
     onSelectKeyboardPreset: (KeyboardPreset) -> Unit,
     splitMode: Boolean,
+    secondKeyboardVisible: Boolean,
+    onToggleSecondKeyboard: () -> Unit,
+    moduleOctave: Int,
+    onChangeModuleOctave: (Int) -> Unit,
     onToggleSplitMode: () -> Unit,
     showKnobsRack: Boolean,
     onToggleKnobsRack: () -> Unit,
@@ -1387,7 +1403,9 @@ private fun StageScreen(
                 onPickSf2 = onPickSf2, onStepPreset = onStepPreset, onLearnLayerCc = onLearnLayerCc,
                 onMasterVolumeChange = onModuleMasterVolumeChange, onPanic = onPanic,
                 onOpenLibrary = onOpenLibrary, onOpenAudioMidi = onOpenAudioMidi,
-                keyboardPreset = keyboardPreset, splitMode = splitMode, onTestNote = onTestNote
+                keyboardPreset = keyboardPreset, splitMode = splitMode,
+                secondKeyboardVisible = secondKeyboardVisible, onToggleSecondKeyboard = onToggleSecondKeyboard,
+                moduleOctave = moduleOctave, onChangeModuleOctave = onChangeModuleOctave, onTestNote = onTestNote
             )
         } else {
         Row(
@@ -1489,26 +1507,58 @@ private fun ModuleFaderPanel(
     onPickSf2: (Int) -> Unit, onStepPreset: (Int, Int) -> Unit, onLearnLayerCc: (Int) -> Unit,
     onMasterVolumeChange: (Float) -> Unit, onPanic: () -> Unit,
     onOpenLibrary: () -> Unit, onOpenAudioMidi: () -> Unit,
-    keyboardPreset: KeyboardPreset, splitMode: Boolean, onTestNote: (Int, Boolean) -> Unit
+    keyboardPreset: KeyboardPreset, splitMode: Boolean,
+    secondKeyboardVisible: Boolean, onToggleSecondKeyboard: () -> Unit,
+    moduleOctave: Int, onChangeModuleOctave: (Int) -> Unit, onTestNote: (Int, Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("TECLADO • 8 PARTS + MASTER", color = palette.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                MiniBtn("2º TECLADO", palette, secondKeyboardVisible, onToggleSecondKeyboard)
+                MiniBtn("−", palette, moduleOctave > -2) { onChangeModuleOctave(-1) }
+                Text("${if (moduleOctave > 0) "+" else ""}${moduleOctave} OIT", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                MiniBtn("+", palette, moduleOctave < 2) { onChangeModuleOctave(1) }
                 MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
                 MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
                 MiniBtn("PANIC", palette, true, onPanic)
             }
         }
-        TeclasPianoSection(
-            palette = palette,
-            onNoteOn = { note, _ -> onTestNote(note, true) },
-            onNoteOff = { note -> onTestNote(note, false) },
-            modifier = Modifier.fillMaxWidth().weight(0.27f),
-            startMidiNote = keyboardPreset.startNote,
-            whiteKeyCount = keyboardPreset.whiteKeys,
-            splitEnabled = splitMode
-        )
+        val shiftedNote: (Int, Boolean) -> Unit = { note, down ->
+            onTestNote((note + moduleOctave * 12).coerceIn(0, 127), down)
+        }
+        if (secondKeyboardVisible) {
+            Row(Modifier.fillMaxWidth().weight(0.27f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                TeclasPianoSection(
+                    palette = palette,
+                    onNoteOn = { note, _ -> shiftedNote(note, true) },
+                    onNoteOff = { note -> shiftedNote(note, false) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    startMidiNote = keyboardPreset.startNote,
+                    whiteKeyCount = keyboardPreset.whiteKeys,
+                    splitEnabled = splitMode
+                )
+                TeclasPianoSection(
+                    palette = palette,
+                    onNoteOn = { note, _ -> shiftedNote(note, true) },
+                    onNoteOff = { note -> shiftedNote(note, false) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    startMidiNote = keyboardPreset.startNote + 12,
+                    whiteKeyCount = keyboardPreset.whiteKeys,
+                    splitEnabled = splitMode
+                )
+            }
+        } else {
+            TeclasPianoSection(
+                palette = palette,
+                onNoteOn = { note, _ -> shiftedNote(note, true) },
+                onNoteOff = { note -> shiftedNote(note, false) },
+                modifier = Modifier.fillMaxWidth().weight(0.27f),
+                startMidiNote = keyboardPreset.startNote,
+                whiteKeyCount = keyboardPreset.whiteKeys,
+                splitEnabled = splitMode
+            )
+        }
         Row(
             Modifier.fillMaxWidth().weight(0.73f),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
