@@ -74,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1585,10 +1586,40 @@ private fun StageScreen(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniBtn("MÓDULO E FADER", palette, activeMainTab == 0) { onSelectMainTab(0) }
-            MiniBtn("TECLADO", palette, activeMainTab == 1) { onSelectMainTab(1) }
-            MiniBtn("ARRANJADOR", palette, activeMainTab == 2) { onSelectMainTab(2) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MiniBtn("MÓDULOS", palette, activeMainTab == 0) { onSelectMainTab(0) }
+            MiniBtn("PALCO", palette, activeMainTab == 1) { onSelectMainTab(1) }
+            MiniBtn("ARRANJO", palette, activeMainTab == 2) { onSelectMainTab(2) }
+            MiniBtn("TIMBRES", palette, true, onOpenLibrary)
+            MiniBtn("MIDI", palette, true, onOpenAudioMidi)
+            MiniBtn(if (showKnobsRack) "FADERS ON" else "FADERS", palette, true, onToggleKnobsRack)
+            MiniBtn(if (secondKeyboardVisible) "2º KB ON" else "2º TECLADO", palette, true, onToggleSecondKeyboard)
+            MiniBtn(if (splitMode) "VS ON" else "VS", palette, true, onToggleSplitMode)
+            MiniBtn("CIFRAS", palette, false) {}
+            Box(Modifier.width(1.dp).height(22.dp).background(Color(0xFFB45353)))
+            PanicMiniBtn(onPanic)
+            ThemeExpandButton(
+                current = palette.id,
+                palette = palette,
+                visorStyle = visorStyle,
+                onSelectVisor = onSelectVisor,
+                onSelect = onSelectTheme
+            )
+            Text(
+                text = midiStatus.removePrefix("MIDI:").trim().ifBlank { "MIDI aguardando" },
+                color = palette.textMuted,
+                fontSize = 9.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 94.dp)
+            )
+            MiniBtn("AJUSTES", palette, true, onOpenAudioMidi)
+            MiniBtn("PAUSA", palette, false) {}
         }
         if (activeMainTab == 0) {
             ModuleFaderPanel(
@@ -1603,40 +1634,11 @@ private fun StageScreen(
                 moduleOctave = moduleOctave, onChangeModuleOctave = onChangeModuleOctave, onTestNote = onTestNote
             )
         } else if (activeMainTab == 1) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ThemeExpandButton(
-                current = palette.id,
-                palette = palette,
-                visorStyle = visorStyle,
-                onSelectVisor = onSelectVisor,
-                onSelect = onSelectTheme
-            )
-            MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
-            MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
-            KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
-            MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
-            MiniBtn(if (showKnobsRack) "KNOBS" else "FADERS", palette, true, onToggleKnobsRack)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = audioStatus,
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                softWrap = false
-            )
-            MiniBtn("PANIC", palette, true, onPanic)
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (showKnobsRack) 0.54f else 0.60f)
+                .weight(if (showKnobsRack) 0.56f else 0.64f)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1678,18 +1680,13 @@ private fun StageScreen(
             onNoteOff = { note -> onTestNote(note, false) },
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (showKnobsRack) 0.36f else 0.44f),
+                .weight(if (showKnobsRack) 0.32f else 0.36f),
             startMidiNote = keyboardPreset.startNote,
             whiteKeyCount = keyboardPreset.whiteKeys,
             splitEnabled = splitMode
         )
 
-        Text(
-            text = midiStatus,
-            color = palette.textMuted,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1
-        )
+        }
         } else {
             ArrangerPanel(
                 palette = palette,
@@ -1728,23 +1725,11 @@ private fun ModuleFaderPanel(
     moduleOctave: Int, onChangeModuleOctave: (Int) -> Unit, onTestNote: (Int, Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("TECLADO • 8 PARTS + MASTER", color = palette.accent, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniBtn("2º TECLADO", palette, secondKeyboardVisible, onToggleSecondKeyboard)
-                MiniBtn("−", palette, moduleOctave > -2) { onChangeModuleOctave(-1) }
-                Text("${if (moduleOctave > 0) "+" else ""}${moduleOctave} OIT", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                MiniBtn("+", palette, moduleOctave < 2) { onChangeModuleOctave(1) }
-                MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
-                MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
-                MiniBtn("PANIC", palette, true, onPanic)
-            }
-        }
         val shiftedNote: (Int, Boolean) -> Unit = { note, down ->
             onTestNote((note + moduleOctave * 12).coerceIn(0, 127), down)
         }
         if (secondKeyboardVisible) {
-            Row(Modifier.fillMaxWidth().weight(0.27f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth().weight(0.30f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 TeclasPianoSection(
                     palette = palette,
                     onNoteOn = { note, _ -> shiftedNote(note, true) },
@@ -1769,14 +1754,14 @@ private fun ModuleFaderPanel(
                 palette = palette,
                 onNoteOn = { note, _ -> shiftedNote(note, true) },
                 onNoteOff = { note -> shiftedNote(note, false) },
-                modifier = Modifier.fillMaxWidth().weight(0.27f),
+                modifier = Modifier.fillMaxWidth().weight(0.30f),
                 startMidiNote = keyboardPreset.startNote,
                 whiteKeyCount = keyboardPreset.whiteKeys,
                 splitEnabled = splitMode
             )
         }
         Row(
-            Modifier.fillMaxWidth().weight(0.73f),
+            Modifier.fillMaxWidth().weight(0.70f),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             layers.take(8).forEach { layer ->
@@ -1897,16 +1882,10 @@ private fun MasterFaderColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("MST", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
-        VerticalFader(
-            value = value,
-            accent = palette.accentSecondary,
-            glow = palette.glow,
-            trackColor = palette.bg,
-            onValueChange = onValueChange,
-            height = 120.dp
-        )
+        Text("MASTER", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp)
+        MasterRingControl(value = value, accent = palette.accentSecondary, onValueChange = onValueChange)
         Text("${(value * 100).toInt()}%", color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+        Text("LEVEL", color = palette.textMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1943,6 +1922,105 @@ private fun KeyboardPresetButton(
 }
 
 @Composable
+private fun PanicMiniBtn(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF35191D))
+            .border(1.dp, Color(0xFFE05260), RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("PANIC", color = Color(0xFFFF8A92), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun InstrumentCategoryIcon(category: String, tint: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.7.dp.toPx()
+        when (category) {
+            "PIANO" -> {
+                drawRoundRect(tint, topLeft = Offset(w * 0.08f, h * 0.22f), size = androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.62f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                for (i in 1..6) drawLine(Color(0xFF101820), Offset(w * (0.08f + i * 0.12f), h * 0.25f), Offset(w * (0.08f + i * 0.12f), h * 0.81f), sw)
+                for (i in 0..4) drawLine(Color(0xFF101820), Offset(w * (0.17f + i * 0.12f), h * 0.24f), Offset(w * (0.17f + i * 0.12f), h * 0.52f), sw * 2.2f)
+            }
+            "GUITAR" -> {
+                drawCircle(tint, radius = w * 0.25f, center = Offset(w * 0.36f, h * 0.66f), style = Stroke(sw))
+                drawCircle(tint, radius = w * 0.18f, center = Offset(w * 0.60f, h * 0.55f), style = Stroke(sw))
+                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.90f, h * 0.08f), sw * 2f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.47f, h * 0.54f), Offset(w * 0.87f, h * 0.12f), sw * 0.7f)
+            }
+            "ORGAN" -> {
+                drawLine(tint, Offset(w * 0.12f, h * 0.82f), Offset(w * 0.88f, h * 0.82f), sw * 2f)
+                for (i in 0..4) {
+                    val x = w * (0.18f + i * 0.16f)
+                    drawLine(tint, Offset(x, h * 0.76f), Offset(x, h * (0.18f + (i % 2) * 0.08f)), sw * 2f, cap = StrokeCap.Round)
+                }
+            }
+            "PAD" -> {
+                drawCircle(tint, radius = w * 0.38f, style = Stroke(sw), center = Offset(w * 0.5f, h * 0.5f))
+                drawCircle(tint.copy(alpha = 0.65f), radius = w * 0.23f, style = Stroke(sw), center = Offset(w * 0.5f, h * 0.5f))
+                drawCircle(tint, radius = w * 0.07f, center = Offset(w * 0.5f, h * 0.5f))
+            }
+            "STRINGS" -> {
+                for (i in 0..4) {
+                    val y = h * (0.18f + i * 0.15f)
+                    drawLine(tint, Offset(w * 0.12f, y), Offset(w * 0.88f, y + h * 0.08f), sw)
+                }
+                drawLine(Color.White, Offset(w * 0.30f, h * 0.06f), Offset(w * 0.70f, h * 0.94f), sw * 1.6f, cap = StrokeCap.Round)
+            }
+            else -> {
+                drawRoundRect(tint, topLeft = Offset(w * 0.12f, h * 0.16f), size = androidx.compose.ui.geometry.Size(w * 0.76f, h * 0.68f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(sw))
+                for (i in 0..2) {
+                    val x = w * (0.30f + i * 0.20f)
+                    drawLine(tint, Offset(x, h * 0.28f), Offset(x, h * 0.72f), sw)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MasterRingControl(value: Float, accent: Color, onValueChange: (Float) -> Unit) {
+    val level = value.coerceIn(0f, 1f)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .pointerInput(level) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    onValueChange((level - dragAmount / 110f).coerceIn(0f, 1f))
+                }
+            }
+    ) {
+        Canvas(
+            Modifier.size(48.dp).pointerInput(level) {
+                detectTapGestures { point ->
+                    val ratio = (1f - point.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(ratio)
+                }
+            }
+        ) {
+            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            val start = 135f
+            val sweep = 270f
+            drawCircle(Color(0xFF11171C), radius = size.minDimension * 0.46f)
+            drawArc(Color(0xFF39434B), start, sweep, false, style = stroke)
+            drawArc(accent, start, sweep * level, false, style = stroke)
+            val angle = Math.toRadians((start + sweep * level).toDouble())
+            val radius = size.minDimension * 0.36f
+            val peak = Offset(center.x + kotlin.math.cos(angle).toFloat() * radius, center.y + kotlin.math.sin(angle).toFloat() * radius)
+            drawCircle(Color.White, radius = 2.4.dp.toPx(), center = peak)
+            drawLine(Color.White.copy(alpha = 0.9f), center, Offset(center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.22f, center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.22f), 2.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
 private fun MixerChannelColumn(
     layer: LayerUiState,
     ccNumber: Int,
@@ -1958,20 +2036,22 @@ private fun MixerChannelColumn(
     onLearnCc: () -> Unit = {},
     channelTitle: String? = null
 ) {
+    val hasSound = layer.presetCount > 0 || layer.sf2Path != null ||
+        (layer.presetName.isNotBlank() && !layer.presetName.equals("Sem SF2", ignoreCase = true))
+    val isAudible = layer.enabled && hasSound
     val borderColor = if (isSelected) palette.accent else palette.border.copy(alpha = 0.45f)
-    val hasSound = layer.presetCount > 0 || layer.sf2Path != null
     val timbre = layer.presetName.lowercase()
-    val categoryIcon = when {
-        !hasSound -> "—"
-        "piano" in timbre || "keys" in timbre -> "♫"
-        "guitar" in timbre || "viol" in timbre -> "♬"
-        "organ" in timbre -> "▥"
-        "pad" in timbre || "synth" in timbre -> "◉"
-        "string" in timbre || "orchestra" in timbre -> "≋"
-        else -> "♪"
+    val category = when {
+        "piano" in timbre || "keys" in timbre -> "PIANO"
+        "guitar" in timbre || "viol" in timbre -> "GUITAR"
+        "organ" in timbre -> "ORGAN"
+        "pad" in timbre || "synth" in timbre -> "PAD"
+        "string" in timbre || "orchestra" in timbre || "violin" in timbre -> "STRINGS"
+        else -> "KEYS"
     }
     Column(
         modifier = modifier
+            .alpha(if (isAudible) 1f else 0.56f)
             .clip(RoundedCornerShape(9.dp))
             .background(if (isSelected) Color(0xFF252D34) else Color(0xFF1E242B))
             .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(9.dp))
@@ -1988,11 +2068,9 @@ private fun MixerChannelColumn(
             maxLines = 1,
             softWrap = false
         )
-        Text(
-            categoryIcon,
-            color = if (hasSound) Color(0xFF19C37D) else palette.textMuted.copy(alpha = 0.55f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+        InstrumentCategoryIcon(
+            category = category,
+            tint = if (isAudible) Color(0xFF19C37D) else palette.textMuted
         )
         ChannelOledVisor(
             layer = layer,
@@ -2006,7 +2084,7 @@ private fun MixerChannelColumn(
         )
         CompactVolumeKnob(
             value = layer.volume,
-            enabled = layer.enabled,
+            enabled = isAudible,
             onChange = onVolume
         )
         Text(
@@ -2024,15 +2102,19 @@ private fun MixerChannelColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(5.dp))
-                .background(if (layer.enabled) Color(0xFF12372B) else Color(0xFF30363D))
-                .border(1.dp, if (layer.enabled) Color(0xFF19C37D) else palette.border, RoundedCornerShape(5.dp))
+                .background(if (isAudible) Color(0xFF12372B) else Color(0xFF30363D))
+                .border(1.dp, if (isAudible) Color(0xFF19C37D) else palette.border, RoundedCornerShape(5.dp))
                 .clickable { onToggle() }
                 .padding(vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                if (layer.enabled) "ON" else "MUTE",
-                color = if (layer.enabled) Color(0xFF19C37D) else palette.textMuted,
+                when {
+                    !hasSound -> "SEM TIMBRE"
+                    !layer.enabled -> "MUTE"
+                    else -> "ON"
+                },
+                color = if (isAudible) Color(0xFF19C37D) else palette.textMuted,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
