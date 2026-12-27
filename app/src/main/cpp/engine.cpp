@@ -79,7 +79,7 @@ std::vector<PresetInfo> readSf2PresetHeaders(const char* path) {
                     constexpr size_t RECORD_SIZE = 38;
                     for (size_t record = subData; record + RECORD_SIZE <= subEnd; record += RECORD_SIZE) {
                         std::string name(reinterpret_cast<const char*>(bytes.data() + record), 20);
-                        const size_t nul = name.find('\\0');
+                        const size_t nul = name.find('\0');
                         if (nul != std::string::npos) name.resize(nul);
                         if (name == "EOP") break;
                         PresetInfo preset;
