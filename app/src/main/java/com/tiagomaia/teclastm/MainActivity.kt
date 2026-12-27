@@ -196,10 +196,9 @@ class MainActivity : ComponentActivity() {
             arrangerHeldNotes.toSet()
         }
         mainHandler.post {
-            if (::autoArranger.isInitialized) autoArranger.updateChord(snapshot)
-            if (snapshot.isNotEmpty()) {
-                val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-                arrangerChordLabelState.value = names[(snapshot.minOrNull() ?: 0) % 12]
+            if (::autoArranger.isInitialized) {
+                autoArranger.updateChord(snapshot)
+                arrangerChordLabelState.value = autoArranger.currentChordLabel()
             }
         }
     }
@@ -1247,7 +1246,7 @@ class MainActivity : ComponentActivity() {
             runCatching { unregisterReceiver(rec) }
             activeDownloadReceiver = null
         }
-        if (::autoArranger.isInitialized) autoArranger.stop()
+        if (::autoArranger.isInitialized) autoArranger.close()
         nativeSetArrangerParts(arrangerDrumPartCache, arrangerBassPartCache, false)
         nativeAllNotesOff()
         midiManager?.unregisterDeviceCallback(deviceCallback)
