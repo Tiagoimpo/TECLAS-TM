@@ -603,6 +603,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                runCatching { sfLibrary.ensureFactorySoundFont() }
                 runCatching { sfLibrary.scanDownloadsSf2() }
                 refreshLibrary()
             }
@@ -742,6 +743,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSelect = { entry ->
                                     selectedLibraryId = entry.id
+                                    // Single tap auditions and activates immediately; double tap confirms and returns.
+                                    loadSf2IntoLayer(selectedLayerState.intValue, entry.filePath, 0)
                                 },
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
