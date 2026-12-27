@@ -2082,7 +2082,7 @@ fun TeclasKnobControl(
             .pointerInput(label) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()
-                    val next = (latestValue - (dragAmount / 140f)).coerceIn(0f, 1f)
+                    val next = (latestValue.value - (dragAmount / 140f)).coerceIn(0f, 1f)
                     latestChange.value(next)
                 }
             }
@@ -2090,7 +2090,7 @@ fun TeclasKnobControl(
         Canvas(modifier = Modifier.size(52.dp)) {
             val stroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
             drawArc(Color(0xFF233044), startAngle, sweep, false, style = stroke)
-            drawArc(Color(0xFF2CE6FF), startAngle, sweep * latestValue, false, style = stroke)
+            drawArc(Color(0xFF2CE6FF), startAngle, sweep * latestValue.value, false, style = stroke)
         }
         Spacer(Modifier.height(4.dp))
         Text(text = label)
