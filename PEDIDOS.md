@@ -144,3 +144,11 @@
 - Limites: nome do repositório GitHub permanece `TECLAS-TM`; não foi alterado automaticamente para evitar quebrar URLs e integrações. A interface, ícone e imagens de marca não foram redesenhados nesta alteração de identificação textual.
 - Validação: aguardando GitHub Actions para confirmar compilação e publicação do APK com o novo nome. Teste de atualização sobre a versão instalada e inspeção visual no Android ainda pendentes.
 - Status: **Alterações enviadas — aguardando build verde e teste de atualização no aparelho.**
+
+
+### Correção da publicação do Pedido 007 — 27/12/2026
+- Diagnóstico da execução #334 (run_id 52142672446): compilação Kotlin/NDK/Gradle e geração do APK concluídas com sucesso. A falha ocorreu depois, porque o workflow copiava o APK para `dist/Piano-Sf2-TM-debug.apk`, mas as etapas de upload e release ainda apontavam para o nome antigo `dist/TECLAS-TM-debug.apk`. O upload também estava configurado para apenas avisar quando o arquivo não existisse.
+- Correção aplicada no workflow: padronizado o caminho `dist/Piano-Sf2-TM-debug.apk` na preparação, upload e publicação; adicionado teste de existência/tamanho e `if-no-files-found: error`; nome da etapa atualizado para release v1.2.1.
+- Commit da correção: `048af803460237a1cbe898c61166a663815eb70d`.
+- Validação: aguardando nova execução do GitHub Actions. A compilação do commit anterior #334 passou, mas a publicação falhou; não marcar o Pedido 007 como concluído até o workflow corrigido terminar com sucesso e o artefato/release serem confirmados.
+- Teste de atualização sobre a instalação existente e inspeção visual do nome/ícone no Android continuam pendentes.
