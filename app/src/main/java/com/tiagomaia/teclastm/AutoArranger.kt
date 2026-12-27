@@ -50,6 +50,8 @@ class AutoArranger(
     private var chordQuality = "maj"
     private var chordLabel = "C"
     private var chordHeld = emptySet<Int>()
+    private var chordBassPitchClass = 0
+    private var lastBassMidi: Int? = null
     private var step = 0
     private var bar = 0
     private var section = ArrangerSection.MAIN_A
@@ -89,31 +91,42 @@ class AutoArranger(
     @Synchronized
     fun updateChord(notes: Set<Int>) {
         chordHeld = notes.map { it.coerceIn(0, 127) }.toSet()
-        if (chordHeld.isEmpty()) return
+        if (chordHeld.size < 2) return
+
         val pitchClasses = chordHeld.map { it % 12 }.toSet()
         val bassPitch = (chordHeld.minOrNull() ?: 48) % 12
         val templates = listOf(
-            Triple("maj7", setOf(0, 4, 7, 11), 4),
-            Triple("7", setOf(0, 4, 7, 10), 4),
-            Triple("m7", setOf(0, 3, 7, 10), 3),
-            Triple("maj", setOf(0, 4, 7), 4),
-            Triple("m", setOf(0, 3, 7), 3),
-            Triple("dim", setOf(0, 3, 6), 3),
-            Triple("aug", setOf(0, 4, 8), 4),
-            Triple("sus4", setOf(0, 5, 7), 5),
-            Triple("sus2", setOf(0, 2, 7), 2)
+            "maj9" to setOf(0, 2, 4, 7, 11),
+            "9" to setOf(0, 2, 4, 7, 10),
+            "m9" to setOf(0, 2, 3, 7, 10),
+            "maj7" to setOf(0, 4, 7, 11),
+            "m7b5" to setOf(0, 3, 6, 10),
+            "dim7" to setOf(0, 3, 6, 9),
+            "7sus4" to setOf(0, 5, 7, 10),
+            "7" to setOf(0, 4, 7, 10),
+            "m7" to setOf(0, 3, 7, 10),
+            "6" to setOf(0, 4, 7, 9),
+            "m6" to setOf(0, 3, 7, 9),
+            "add9" to setOf(0, 2, 4, 7),
+            "maj" to setOf(0, 4, 7),
+            "m" to setOf(0, 3, 7),
+            "dim" to setOf(0, 3, 6),
+            "aug" to setOf(0, 4, 8),
+            "sus4" to setOf(0, 5, 7),
+            "sus2" to setOf(0, 2, 7)
         )
         var bestScore = Int.MIN_VALUE
         var bestRoot = bassPitch
         var bestQuality = "maj"
         for (root in 0..11) {
             val relative = pitchClasses.map { (it - root + 12) % 12 }.toSet()
-            for ((quality, intervals, _) in templates) {
+            for ((quality, intervals) in templates) {
                 val matched = intervals.count { it in relative }
-                val extra = relative.count { it !in intervals }
                 val missing = intervals.size - matched
-                val bassBonus = if (root == bassPitch) 2 else 0
-                val score = matched * 4 - missing * 3 - extra + bassBonus
+                val extra = relative.count { it !in intervals }
+                val rootBassBonus = if (root == bassPitch) 3 else 0
+                val completeChordBonus = if (missing == 0) 2 else 0
+                val score = matched * 5 - missing * 2 - extra * 2 + rootBassBonus + completeChordBonus
                 if (score > bestScore) {
                     bestScore = score
                     bestRoot = root
@@ -122,11 +135,13 @@ class AutoArranger(
             }
         }
         chordRoot = bestRoot
+        chordBassPitchClass = bassPitch
         chordQuality = bestQuality
         val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
         chordLabel = names[chordRoot] + when (chordQuality) {
-            "maj" -> ""; else -> chordQuality
-        }
+            "maj" -> ""
+            else -> chordQuality
+        } + if (bassPitch != chordRoot) "/${names[bassPitch]}" else ""
     }
 
     @Synchronized
@@ -410,18 +425,39 @@ class AutoArranger(
             ArrangerStyle.FORRO -> mapOf(0 to 0, 4 to 7, 8 to 0, 12 to 7)
             ArrangerStyle.SERTANEJO -> mapOf(0 to 0, 4 to 0, 8 to 7, 12 to 0)
             ArrangerStyle.REGGAE -> mapOf(0 to 0, 8 to 7)
-            else -> mapOf(0 to 0, 4 to 0, 8 to 7, 12 to 0)
+            ArrangerStyle.GOSPEL -> mapOf(0 to 0, 4 to 4, 8 to 7, 12 to 0)
+            ArrangerStyle.ROCK -> mapOf(0 to 0, 4 to 7, 8 to 0, 12 to 7)
+            ArrangerStyle.POP -> mapOf(0 to 0, 4 to 4, 8 to 7, 12 to 0)
         }
         val offset = offsets[s] ?: return
         val interval = when {
-            section == ArrangerSection.MAIN_B && s == 12 -> if (chordQuality.startsWith("m")) 3 else 4
             offset == 7 -> 7
-            style == ArrangerStyle.SAMBA && s == 3 -> 7
+            offset == 4 -> if (chordQuality.startsWith("m") || chordQuality == "dim") 3 else 4
+            section == ArrangerSection.MAIN_B && s == 12 ->
+                if (chordQuality.startsWith("m")) 3 else 4
             else -> 0
         }
         val velocity = if (offset == 0) 100 else 82
         emit(bassPart, bassNote(interval), velocity, 0.88f)
     }
 
-    private fun bassNote(interval: Int): Int = (36 + chordRoot + interval).coerceIn(28, 55)
+    /**
+     * Escolhe a oitava mais próxima da nota de baixo anterior, evitando saltos
+     * desnecessários quando o acorde muda ou quando a inversão é diferente.
+     */
+    private fun bassNote(interval: Int): Int {
+        val pitchClass = (chordBassPitchClass + interval) % 12
+        val candidates = (28..55).filter { it % 12 == pitchClass }
+        val previous = lastBassMidi
+        val chosen = if (previous == null) {
+            candidates.minByOrNull { kotlin.math.abs(it - (36 + pitchClass)) }
+        } else {
+            candidates.minWithOrNull(
+                compareBy<Int> { kotlin.math.abs(it - previous) }
+                    .thenBy { it }
+            )
+        } ?: (36 + pitchClass).coerceIn(28, 55)
+        lastBassMidi = chosen
+        return chosen
+    }
 }
