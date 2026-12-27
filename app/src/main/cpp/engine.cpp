@@ -392,7 +392,7 @@ public:
             return;
         }
         arrangerFramesToTick_ = 0;
-        arrangerStep_ = 0;
+        arrangerStepIndex_.store(0, std::memory_order_relaxed);
         arrangerBar_.store(0, std::memory_order_relaxed);
         arrangerPlaying_.store(true, std::memory_order_release);
     }
@@ -983,23 +983,6 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeGetArrangerPosition(JNIEnv*, jobj
 JNIEXPORT jint JNICALL
 Java_com_tiagomaia_teclastm_MainActivity_nativeGetArrangerStep(JNIEnv*, jobject) {
     return gEngine.getArrangerStep();
-}
-
-JNIEXPORT void JNICALL
-Java_com_tiagomaia_teclastm_MainActivity_nativeSetArrangerChord(
-    JNIEnv*, jobject, jint rootMidi, jint bassMidi, jint quality
-) {
-    gEngine.setArrangerChord(rootMidi, bassMidi, quality);
-}
-
-JNIEXPORT void JNICALL
-Java_com_tiagomaia_teclastm_MainActivity_nativeConfigureArranger(
-    JNIEnv*, jobject, jboolean playing, jint bpm, jint style, jint section,
-    jint density, jint loopBars, jboolean bassLock
-) {
-    gEngine.configureArranger(
-        playing == JNI_TRUE, bpm, style, section, density, loopBars, bassLock == JNI_TRUE
-    );
 }
 
 JNIEXPORT void JNICALL
