@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -440,6 +441,34 @@ class MainActivity : ComponentActivity() {
             val sfLibrary = remember { SoundFontLibrary(this@MainActivity) }
             val scope = rememberCoroutineScope()
             var libraryItems by remember { mutableStateOf<List<SoundFontEntry>>(emptyList()) }
+            val pickSf2FolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { treeUri ->
+                if (treeUri != null) {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            treeUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    scope.launch {
+                        val imported = withContext(Dispatchers.IO) {
+                            runCatching { sfLibrary.importFromTreeUri(treeUri) }
+                        }
+                        libraryItems = runCatching { sfLibrary.listAll() }.getOrDefault(emptyList())
+                        val message = imported.fold(
+                            onSuccess = { count ->
+                                if (count > 0) "Importação concluída: $count arquivo(s) SF2."
+                                else "Nenhum arquivo .SF2 válido foi encontrado nessa pasta."
+                            },
+                            onFailure = { error ->
+                                "Falha ao ler a pasta: ${error.localizedMessage ?: "erro desconhecido"}"
+                            }
+                        )
+                        android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             var selectedLibraryId by remember { mutableStateOf<String?>(null) }
             var showLibrarySheet by remember { mutableStateOf(false) }
             var showAudioMidiSheet by remember { mutableStateOf(false) }
@@ -577,7 +606,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPickFile = {
                                     showLibrarySheet = false
-                                    pickSf2Launcher.launch(arrayOf("*/*"))
+                                    pickSf2Launcher.launch(arrayOf("application/octet-stream", "audio/x-soundfont", "*/*"))
+                                },
+                                onPickFolder = {
+                                    pickSf2FolderLauncher.launch(null)
                                 },
                                 onToggleFavorite = { entry ->
                                     scope.launch {
