@@ -11,6 +11,8 @@ public:
     bool loadSoundFont(const char* path);
     void noteOn(int channel, int key, int velocity);
     void noteOff(int channel, int key);
+    void allNotesOff(int channel = -1);
+    void programChange(int channel, int program);
     void renderFloatStereo(float* outInterleaved, int frames);
     void shutdown();
 
