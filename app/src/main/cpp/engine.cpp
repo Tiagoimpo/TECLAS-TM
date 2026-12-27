@@ -408,7 +408,7 @@ public:
     void setArrangerChord(int rootMidi, int bassMidi, int quality) {
         arrangerRootMidi_.store(std::clamp(rootMidi, 0, 127), std::memory_order_relaxed);
         arrangerBassMidi_.store(std::clamp(bassMidi, 0, 127), std::memory_order_relaxed);
-        arrangerChordQuality_.store(std::clamp(quality, 0, 7), std::memory_order_relaxed);
+        arrangerChordQuality_.store(std::clamp(quality, 0, 13), std::memory_order_relaxed);
     }
 
     void processArranger(int frames) {
@@ -520,11 +520,16 @@ public:
             (style == 3 && step == stepsPerBar / 2) || (fill && step % 2 == 0);
         if (chordHit && density > 12) {
             const int quality = arrangerChordQuality_.load(std::memory_order_relaxed);
-            const int third = (quality == 1 || quality == 3 || quality == 5) ? 3 : (quality == 6 ? 2 : 4);
-            const int fifth = quality == 4 ? 6 : 7;
+            const bool minor = quality == 1 || quality == 8 || quality == 9 || quality == 10 || quality == 11 || quality == 13;
+            const int third = (quality == 2) ? 2 : ((quality == 3) ? 5 : (minor ? 3 : 4));
+            const int fifth = (quality == 4 || quality == 10 || quality == 11) ? 6 : (quality == 5 ? 8 : 7);
             const int base = std::clamp(rootMidi + 12, 48, 76);
-            const int notes[3] = {base, std::min(127, base + third), std::min(127, base + fifth)};
-            for (int i = 0; i < 3; ++i) {
+            int notes[4] = {base, std::min(127, base + third), std::min(127, base + fifth), -1};
+            if (quality == 6 || quality == 8 || quality == 10) notes[3] = std::min(127, base + 10);
+            else if (quality == 7 || quality == 9) notes[3] = std::min(127, base + 11);
+            else if (quality == 11) notes[3] = std::min(127, base + 9);
+            else if (quality == 12 || quality == 13) notes[3] = std::min(127, base + 9);
+            for (int i = 0; i < 4 && notes[i] >= 0; ++i) {
                 bridge->noteOn(2, notes[i], std::max(1, vel - 12));
                 arrangerActiveChord_[arrangerActiveChordCount_++] = notes[i];
             }
