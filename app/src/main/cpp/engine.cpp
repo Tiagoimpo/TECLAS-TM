@@ -6,6 +6,9 @@
 #include <mutex>
 #include <vector>
 #include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <iterator>
 #include "third_party/engine_v2/fluidlite_bridge.h"
 namespace teclastm::v2 { FluidLiteBridge* getActiveBridge(); }
 
@@ -37,16 +40,74 @@ struct PresetInfo {
     std::string name;
 };
 
+std::vector<PresetInfo> readSf2PresetHeaders(const char* path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return {};
+    const std::vector<uint8_t> bytes(
+        (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>()
+    );
+    auto tag = [&](size_t at, const char* value) {
+        return at + 4 <= bytes.size() &&
+            bytes[at] == value[0] && bytes[at + 1] == value[1] &&
+            bytes[at + 2] == value[2] && bytes[at + 3] == value[3];
+    };
+    auto u16 = [&](size_t at) -> uint16_t {
+        return static_cast<uint16_t>(bytes[at]) |
+            (static_cast<uint16_t>(bytes[at + 1]) << 8);
+    };
+    auto u32 = [&](size_t at) -> uint32_t {
+        return static_cast<uint32_t>(bytes[at]) |
+            (static_cast<uint32_t>(bytes[at + 1]) << 8) |
+            (static_cast<uint32_t>(bytes[at + 2]) << 16) |
+            (static_cast<uint32_t>(bytes[at + 3]) << 24);
+    };
+
+    std::vector<PresetInfo> result;
+    if (bytes.size() < 12 || !tag(0, "RIFF") || !tag(8, "sfbk")) return result;
+    size_t chunk = 12;
+    while (chunk + 8 <= bytes.size()) {
+        const uint32_t chunkSize = u32(chunk + 4);
+        const size_t data = chunk + 8;
+        const size_t end = std::min(bytes.size(), data + static_cast<size_t>(chunkSize));
+        if (tag(chunk, "LIST") && chunkSize >= 4 && tag(data, "pdta")) {
+            size_t sub = data + 4;
+            while (sub + 8 <= end) {
+                const uint32_t subSize = u32(sub + 4);
+                const size_t subData = sub + 8;
+                const size_t subEnd = std::min(end, subData + static_cast<size_t>(subSize));
+                if (tag(sub, "phdr")) {
+                    constexpr size_t RECORD_SIZE = 38;
+                    for (size_t record = subData; record + RECORD_SIZE <= subEnd; record += RECORD_SIZE) {
+                        std::string name(reinterpret_cast<const char*>(bytes.data() + record), 20);
+                        const size_t nul = name.find('\\0');
+                        if (nul != std::string::npos) name.resize(nul);
+                        if (name == "EOP") break;
+                        PresetInfo preset;
+                        preset.program = static_cast<int>(u16(record + 20));
+                        preset.bank = static_cast<int>(u16(record + 22));
+                        preset.name = std::move(name);
+                        result.push_back(std::move(preset));
+                    }
+                    return result;
+                }
+                sub = subEnd + (subSize & 1u);
+            }
+        }
+        chunk = end + (chunkSize & 1u);
+    }
+    return result;
+}
+
 struct LayerSlot {
     std::mutex mtx;
 #if defined(USE_FLUIDSYNTH)
     fluid_settings_t* settings = nullptr;
     fluid_synth_t* synth = nullptr;
     int sfontId = -1;
-    std::vector<PresetInfo> presets;
 #else
     tsf* font = nullptr;
 #endif
+    std::vector<PresetInfo> presets;
     int presetIndex = 0;
     std::string sf2Path;
     std::atomic<float> volume{0.85f};
@@ -206,20 +267,41 @@ public:
             return false;
         }
         configureFont(loaded);
-        int count = tsf_get_presetcount(loaded);
-        int safePreset = (count > 0) ? std::clamp(presetIndex, 0, count - 1) : 0;
+        const int count = tsf_get_presetcount(loaded);
+        if (count <= 0) {
+            LOGE("slot=L%d arquivo=%s sucesso=false erro=sem_presets", layer + 1, path);
+            tsf_close(loaded);
+            return false;
+        }
+        const int safePreset = std::clamp(presetIndex, 0, count - 1);
+        auto presetHeaders = readSf2PresetHeaders(path);
+        if (presetHeaders.size() < static_cast<size_t>(count)) {
+            presetHeaders.resize(static_cast<size_t>(count));
+            for (int i = 0; i < count; ++i) {
+                if (presetHeaders[static_cast<size_t>(i)].name.empty()) {
+                    presetHeaders[static_cast<size_t>(i)].bank = 0;
+                    presetHeaders[static_cast<size_t>(i)].program = i;
+                    const char* presetName = tsf_get_presetname(loaded, i);
+                    presetHeaders[static_cast<size_t>(i)].name = presetName ? presetName : "";
+                }
+            }
+        } else if (presetHeaders.size() > static_cast<size_t>(count)) {
+            presetHeaders.resize(static_cast<size_t>(count));
+        }
 
         tsf* old = nullptr;
         {
             std::lock_guard<std::mutex> l(layers_[layer].mtx);
             old = layers_[layer].font;
             layers_[layer].font = loaded;
+            layers_[layer].presets = std::move(presetHeaders);
             layers_[layer].presetIndex = safePreset;
             layers_[layer].sf2Path = path;
         }
         if (old) tsf_close(old);
-        LOGI("slot=L%d arquivo=%s bank=0 program=%d presetIndex=%d sucesso=true total=%d",
-             layer + 1, path, safePreset, safePreset, count);
+        const auto& activePreset = layers_[layer].presets[static_cast<size_t>(safePreset)];
+        LOGI("slot=L%d arquivo=%s bank=%d program=%d preset=%s presetIndex=%d sucesso=true total=%d",
+             layer + 1, path, activePreset.bank, activePreset.program, activePreset.name.c_str(), safePreset, count);
         return true;
 #endif
     }
@@ -251,8 +333,12 @@ public:
         const int safeIdx = std::clamp(presetIndex, 0, count - 1);
         tsf_note_off_all(layers_[layer].font);
         layers_[layer].presetIndex = safeIdx;
-        LOGI("slot=L%d arquivo=%s bank=0 program=%d presetIndex=%d sucesso=true",
-             layer + 1, layers_[layer].sf2Path.c_str(), safeIdx, safeIdx);
+        const PresetInfo preset = safeIdx < static_cast<int>(layers_[layer].presets.size())
+            ? layers_[layer].presets[static_cast<size_t>(safeIdx)]
+            : PresetInfo{0, safeIdx, ""};
+        LOGI("slot=L%d arquivo=%s bank=%d program=%d preset=%s presetIndex=%d sucesso=true",
+             layer + 1, layers_[layer].sf2Path.c_str(), preset.bank, preset.program,
+             preset.name.c_str(), safeIdx);
         return true;
 #endif
     }
