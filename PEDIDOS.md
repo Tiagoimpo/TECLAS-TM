@@ -17,3 +17,10 @@
 - Validação: build Android aprovado na execução #254 para o commit 7fb80ea; execuções #252 e #253 também concluídas com sucesso.
 - Pendências: validar esta nova implementação de introduções/finais com build; auditar comportamento do relógio sob carga e transições; criar edição/programação de padrões e seleção de compasso; testar reprodução real com SoundFonts no aparelho.
 - Status: Em andamento — build #254 aprovado; novas introduções/finais aguardando compilação; teste físico de áudio ainda pendente.
+
+## Atualização — 27/12/2026 — bateria/baixo/arranjador
+- Diagnóstico: a execução #255 não iniciou a compilação Kotlin/C++; falhou na etapa de download do TinySoundFont porque a URL upstream usava a branch inexistente `master`.
+- Correção aplicada: workflow atualizado para baixar `tsf.h` da branch `main`; execução #256 e builds posteriores disparados para validação.
+- Implementado nesta rodada: seleção de compasso 3/4 ou 4/4 na tela do arranjador, persistência da escolha e ajuste do comprimento do compasso para 12 ou 16 passos, mantendo a grade de padrões de 16 passos proporcionalmente mapeada.
+- Validação pendente: builds #256–#259 em execução/fila; não marcar como concluído até confirmar build verde.
+- Próximas tarefas: editor visual dos passos de bateria com gravação/persistência de padrões; auditoria do relógio e das transições; teste físico de bateria/baixo com SF2.
