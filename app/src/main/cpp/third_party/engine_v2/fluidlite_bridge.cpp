@@ -47,6 +47,21 @@ void FluidLiteBridge::noteOff(int channel, int key) {
     fluid_synth_noteoff(static_cast<fluid_synth_t*>(synth_), channel, key);
 }
 
+void FluidLiteBridge::allNotesOff(int channel) {
+    if (!synth_) return;
+    auto* synth = static_cast<fluid_synth_t*>(synth_);
+    if (channel < 0) {
+        for (int ch = 0; ch < 16; ++ch) fluid_synth_all_sounds_off(synth, ch);
+    } else {
+        fluid_synth_all_sounds_off(synth, channel);
+    }
+}
+
+void FluidLiteBridge::programChange(int channel, int program) {
+    if (!synth_) return;
+    fluid_synth_program_change(static_cast<fluid_synth_t*>(synth_), channel, program);
+}
+
 void FluidLiteBridge::renderFloatStereo(float* outInterleaved, int frames) {
     if (!synth_ || !outInterleaved || frames <= 0) return;
     fluid_synth_write_float(
