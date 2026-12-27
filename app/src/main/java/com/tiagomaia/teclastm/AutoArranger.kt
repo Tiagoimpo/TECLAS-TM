@@ -17,6 +17,22 @@ enum class ArrangerStyle(val title: String) {
     REGGAE("Reggae")
 }
 
+
+/** Máscaras iniciais das três pistas editáveis, alinhadas aos grooves de cada estilo. */
+fun defaultDrumMasks(style: ArrangerStyle): Triple<Int, Int, Int> {
+    val (kick, snare, hat) = when (style) {
+        ArrangerStyle.POP -> Triple(setOf(0, 8, 10), setOf(4, 12), (0..15).filter { it % 2 == 0 }.toSet())
+        ArrangerStyle.ROCK -> Triple(setOf(0, 6, 8, 14), setOf(4, 12), (0..15).filter { it % 2 == 0 }.toSet())
+        ArrangerStyle.FORRO -> Triple(setOf(0, 6, 8, 14), setOf(4, 12), setOf(2, 6, 10, 14))
+        ArrangerStyle.SERTANEJO -> Triple(setOf(0, 8, 10), setOf(4, 12), setOf(2, 6, 10, 14))
+        ArrangerStyle.GOSPEL -> Triple(setOf(0, 7, 8, 14), setOf(4, 12), (0..15).filter { it % 2 == 0 }.toSet())
+        ArrangerStyle.SAMBA -> Triple(setOf(0, 3, 6, 8, 11, 14), setOf(4, 12), (0..15).filter { it % 2 == 1 }.toSet())
+        ArrangerStyle.REGGAE -> Triple(setOf(0, 10), setOf(4, 12), setOf(2, 6, 10, 14))
+    }
+    fun mask(steps: Set<Int>) = steps.fold(0) { acc, step -> acc or (1 shl step) }
+    return Triple(mask(kick), mask(snare), mask(hat))
+}
+
 enum class ArrangerSection {
     INTRO, MAIN_A, MAIN_B, FILL, ENDING
 }
@@ -231,7 +247,7 @@ class AutoArranger(
             if (!playing) return
             if (step == 0) applyBarTransitions()
             val barSteps = beatsPerBar * 4
-            val patternStep = (step * 16) / barSteps
+            val patternStep = if (customDrumPattern) step else (step * 16) / barSteps
             playDrumsForStep(patternStep)
             playBassForStep(patternStep)
             step++
