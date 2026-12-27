@@ -172,3 +172,13 @@
 - Preservação: dimensões e distribuição do mixer, teclado virtual, knobs PAN/CUT/RES/REV/CHO e MASTER mantidos.
 - Validação: aguardando GitHub Actions após os commits; teste físico de áudio e independência entre L1–L8 ainda pendente.
 - Status: **Implementação enviada — aguardando build e teste físico.**
+
+
+### Auditoria do Pedido 004 — 27/12/2026
+- Estado observado antes desta correção: build #354 (run_id 52146752969), SHA `8785c41e7fb7a4182156036103f7e00465879481`, workflow `android-build.yml` concluído com sucesso.
+- Auditoria do CMake encontrou um fallback que fabricava manualmente `fluidlite/version.h` com versão fixa 1.2.0 caso o arquivo gerado não existisse. Isso mascarava falha de configuração e não atendia à exigência de usar a versão real do FluidLite.
+- Correção: removida a geração manual; o build agora exige o `version.h` produzido por `configure_file(src/version.cmake ...)` pelo próprio FluidLite e adiciona a raiz correta do include gerado (`fluidlite_build`) para resolver `fluidlite/version.h`. Se a geração real falhar, CMake encerra com erro explícito.
+- Arquivo alterado: `app/src/main/cpp/CMakeLists.txt`.
+- Validação desta correção: pendente novo workflow após o commit. O sucesso do build #354 valida somente o SHA anterior.
+- Pendências críticas ainda abertas no Pedido 004: callback Oboe ainda tenta adquirir mutexes de camada com `try_to_lock` (não atende ao requisito estrito de callback sem locks); o roteamento MIDI precisa validar CC por canal e CC120/123; a ponte FluidLite usa ponteiro global cuja troca/libertação precisa de proteção de tempo de vida sem bloquear o callback; kit GM de fábrica ainda não foi comprovado como presente; estado central único e testes físicos continuam pendentes.
+- Status: **correção pontual enviada; Pedido 004 permanece em andamento e não pode ser declarado concluído.**
