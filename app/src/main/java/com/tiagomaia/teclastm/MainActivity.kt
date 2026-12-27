@@ -1261,6 +1261,8 @@ class MainActivity : ComponentActivity() {
     external fun v2Release()
     external fun nativeConfigureArranger(playing: Boolean, bpm: Int, style: Int, section: Int, density: Int, loopBars: Int, bassLock: Boolean)
     external fun nativeSetArrangerChord(rootMidi: Int, bassMidi: Int, quality: Int)
+    external fun nativeGetArrangerPosition(): Int
+    external fun nativeGetArrangerStep(): Int
 
     companion object {
         init {
@@ -1491,6 +1493,8 @@ private fun StageScreen(
     showKnobsRack: Boolean,
     onToggleKnobsRack: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenArranger: () -> Unit = {},
+    chordLabel: String = "—",
     onOpenAudioMidi: () -> Unit,
     onSelectLayer: (Int) -> Unit,
     onToggleLayer: (Int, Boolean) -> Unit,
@@ -1529,6 +1533,8 @@ private fun StageScreen(
                 onSelect = onSelectTheme
             )
             MiniBtn("LIVRARIA", palette, true, onOpenLibrary)
+            MiniBtn("ARRANJADOR", palette, true, onOpenArranger)
+            Text("ACORDE $chordLabel", color = palette.accentSecondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
             MiniBtn("AUDIO/MIDI", palette, true, onOpenAudioMidi)
             KeyboardPresetButton(current = keyboardPreset, palette = palette, onSelect = onSelectKeyboardPreset)
             MiniBtn(if (splitMode) "SPLIT ON" else "SPLIT", palette, true, onToggleSplitMode)
@@ -1600,6 +1606,96 @@ private fun StageScreen(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun ArrangerSheet(
+    palette: StagePalette,
+    playing: Boolean,
+    bpm: Int,
+    style: Int,
+    section: Int,
+    density: Int,
+    loopBars: Int,
+    bassLock: Boolean,
+    bar: Int,
+    step: Int,
+    onPlay: () -> Unit,
+    onBpm: (Int) -> Unit,
+    onStyle: (Int) -> Unit,
+    onSection: (Int) -> Unit,
+    onDensity: (Int) -> Unit,
+    onLoopBars: (Int) -> Unit,
+    onBassLock: (Boolean) -> Unit,
+    onTap: () -> Unit,
+    onPanic: () -> Unit,
+    onClose: () -> Unit
+) {
+    val styles = listOf("Worship 4/4", "Worship 6/8", "Pop Worship", "Groove / Black Gospel", "Pentecostal Moderno")
+    val sections = listOf("INTRO", "VERSE", "CHORUS", "BRIDGE", "FILL", "FILL IN", "BREAK", "ENDING")
+    Dialog(onDismissRequest = onClose) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.75f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("ARRANJADOR INTELIGENTE", color = palette.accent, fontWeight = FontWeight.ExtraBold)
+                    TextButton(onClick = onClose) { Text("FECHAR") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("BAR ${bar + 1} • ${sections[section]}", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                    Text("BEAT ${(step / 2) + 1}", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = onPlay) { Text(if (playing) "STOP" else "PLAY") }
+                    OutlinedButton(onClick = { onBpm(bpm - 1) }) { Text("−") }
+                    Text("$bpm BPM", color = palette.textPrimary, fontWeight = FontWeight.ExtraBold)
+                    OutlinedButton(onClick = { onBpm(bpm + 1) }) { Text("+") }
+                    OutlinedButton(onClick = onTap) { Text("TAP") }
+                }
+                Text("ESTILO", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    styles.forEachIndexed { index, name ->
+                        MiniBtn(name, palette, style == index) { onStyle(index) }
+                    }
+                }
+                Text("SEÇÃO", color = palette.accentSecondary, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sections.forEachIndexed { index, name ->
+                        MiniBtn(name, palette, section == index) { onSection(index) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("COMPASSOS: $loopBars", color = palette.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniBtn("− COMP", palette, true) { onLoopBars(loopBars - 1) }
+                        MiniBtn("+ COMP", palette, true) { onLoopBars(loopBars + 1) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("DENSIDADE: $density%", color = palette.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniBtn("−", palette, true) { onDensity(density - 5) }
+                        MiniBtn("+", palette, true) { onDensity(density + 5) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (bassLock) "BASS LOCK: ON" else "BASS LOCK: OFF", color = palette.textPrimary)
+                    MiniBtn("ALTERAR", palette, bassLock) { onBassLock(!bassLock) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onPanic, modifier = Modifier.weight(1f)) { Text("PANIC") }
+                    Button(onClick = onClose, modifier = Modifier.weight(1f)) { Text("FECHAR") }
+                }
+            }
+        }
     }
 }
 
