@@ -854,17 +854,21 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onLoadAndReturn = { entry ->
                                     selectedLibraryId = entry.id
-                                    val targetLayer = selectedLayerState.intValue
-                                    val chosenIndex = if (libraryPresetEntryId == entry.id) {
-                                        layersState.getOrNull(targetLayer)?.presetIndex ?: 0
-                                    } else 0
-                                    showLibrarySheet = false
-                                    scope.launch(Dispatchers.IO) {
-                                        runCatching { sfLibrary.markUsed(entry.id) }
-                                        withContext(Dispatchers.Main) {
-                                            loadSf2IntoLayer(targetLayer, entry.filePath, chosenIndex)
+                                    if (entry.filePath.endsWith(".wav", ignoreCase = true)) {
+                                        libraryImportStatus = "WAV está importado e indexado; a reprodução WAV ainda não está disponível no motor."
+                                    } else {
+                                        val targetLayer = selectedLayerState.intValue
+                                        val chosenIndex = if (libraryPresetEntryId == entry.id) {
+                                            layersState.getOrNull(targetLayer)?.presetIndex ?: 0
+                                        } else 0
+                                        showLibrarySheet = false
+                                        scope.launch(Dispatchers.IO) {
+                                            runCatching { sfLibrary.markUsed(entry.id) }
+                                            withContext(Dispatchers.Main) {
+                                                loadSf2IntoLayer(targetLayer, entry.filePath, chosenIndex)
+                                            }
+                                            refreshLibrary()
                                         }
-                                        refreshLibrary()
                                     }
                                 },
                                 onClose = { showLibrarySheet = false }
