@@ -394,8 +394,16 @@ public:
         }
         arrangerFramesToTick_ = 0;
         arrangerStep_ = 0;
-        arrangerBar_ = 0;
+        arrangerBar_.store(0, std::memory_order_relaxed);
         arrangerPlaying_.store(true, std::memory_order_release);
+    }
+
+    int getArrangerPosition() const {
+        return arrangerBar_.load(std::memory_order_relaxed);
+    }
+
+    int getArrangerStep() const {
+        return arrangerStepIndex_;
     }
 
     void setArrangerChord(int rootMidi, int bassMidi, int quality) {
@@ -422,9 +430,9 @@ public:
             arrangerStepIndex_++;
             if (arrangerStepIndex_ >= stepsPerBar) {
                 arrangerStepIndex_ = 0;
-                arrangerBar_++;
+                arrangerBar_.fetch_add(1, std::memory_order_relaxed);
                 const int loopBars = arrangerLoopBars_.load(std::memory_order_relaxed);
-                if (arrangerBar_ >= loopBars) arrangerBar_ = 0;
+                if (arrangerBar_.load(std::memory_order_relaxed) >= loopBars) arrangerBar_.store(0, std::memory_order_relaxed);
             }
         }
 #else
@@ -923,7 +931,7 @@ private:
     std::atomic<int> arrangerChordQuality_{0};
     float arrangerFramesToTick_ = 0.0f;
     int arrangerStepIndex_ = 0;
-    int arrangerBar_ = 0;
+    std::atomic<int> arrangerBar_{0};
     int arrangerActiveBass_ = -1;
     int arrangerActiveChord_[4]{};
     int arrangerActiveChordCount_ = 0;
@@ -952,6 +960,16 @@ Java_com_tiagomaia_teclastm_MainActivity_nativeConfigureArranger(
     jint density, jint loopBars, jboolean bassLock
 ) {
     gEngine.configureArranger(playing == JNI_TRUE, bpm, style, section, density, loopBars, bassLock == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeGetArrangerPosition(JNIEnv*, jobject) {
+    return gEngine.getArrangerPosition();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tiagomaia_teclastm_MainActivity_nativeGetArrangerStep(JNIEnv*, jobject) {
+    return gEngine.getArrangerStep();
 }
 
 JNIEXPORT void JNICALL
