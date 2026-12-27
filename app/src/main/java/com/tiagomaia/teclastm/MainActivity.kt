@@ -431,7 +431,7 @@ class MainActivity : ComponentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, flags)
         } catch (error: Exception) {
-            Log.e("TECLAS-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
+            Log.e("PIANO-SF2-TM-Library", "Não foi possível guardar permissão da pasta: $uri", error)
             libraryImportStatusState.value = "Sem permissão para acessar a pasta: ${error.localizedMessage ?: "acesso negado"}"
             libraryImportingState.value = false
             return@registerForActivityResult
@@ -449,7 +449,7 @@ class MainActivity : ComponentActivity() {
                     libraryImportingState.value = false
                 }
             } catch (error: Exception) {
-                Log.e("TECLAS-TM-Library", "Falha ao ler pasta SAF: $uri", error)
+                Log.e("PIANO-SF2-TM-Library", "Falha ao ler pasta SAF: $uri", error)
                 withContext(Dispatchers.Main) {
                     libraryRefreshSignalState.intValue++
                     libraryImportStatusState.value = "Falha ao ler pasta: ${error.localizedMessage ?: error.javaClass.simpleName}"
@@ -471,7 +471,7 @@ class MainActivity : ComponentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (error: Exception) {
-            Log.e("TECLAS-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
+            Log.e("PIANO-SF2-TM-Library", "Sem permissão persistente para arquivo: $uri", error)
             libraryImportStatusState.value = "Sem permissão para ler o arquivo selecionado."
             return@registerForActivityResult
         }
@@ -495,7 +495,7 @@ class MainActivity : ComponentActivity() {
                     libraryImportingState.value = false
                 }
             } catch (error: Exception) {
-                Log.e("TECLAS-TM-Library", "Falha ao importar arquivo SAF: $uri", error)
+                Log.e("PIANO-SF2-TM-Library", "Falha ao importar arquivo SAF: $uri", error)
                 withContext(Dispatchers.Main) {
                     libraryImportStatusState.value = "Falha ao importar arquivo: ${error.localizedMessage ?: error.javaClass.simpleName}"
                     updateLayer(layer) { it.copy(presetName = "Falha na importação", presetCount = 0) }
@@ -722,7 +722,7 @@ class MainActivity : ComponentActivity() {
                             confirmButton = {
                                 TextButton(onClick = {
                                     pendingUpdate = null
-                                    startApkDownload(ctx, info.apkUrl, "TECLAS-TM-${info.versionName}.apk")
+                                    startApkDownload(ctx, info.apkUrl, "Piano-Sf2-TM-${info.versionName}.apk")
                                 }) { Text("Atualizar") }
                             },
                             dismissButton = {
