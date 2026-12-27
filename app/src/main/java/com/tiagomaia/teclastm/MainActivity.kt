@@ -1812,27 +1812,24 @@ private fun MasterFaderColumn(
     value: Float,
     palette: StagePalette,
     modifier: Modifier,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    onHome: () -> Unit,
+    onSecondKeyboard: () -> Unit
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(palette.surfaceAlt)
             .border(1.dp, palette.accentSecondary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-            .padding(6.dp),
+            .padding(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("MST", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
-        VerticalFader(
-            value = value,
-            accent = palette.accentSecondary,
-            glow = palette.glow,
-            trackColor = palette.bg,
-            onValueChange = onValueChange,
-            height = 120.dp
-        )
+        Text("MASTER", color = palette.accentSecondary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelSmall)
+        RotaryKnob("VOL", value, palette.accentSecondary, palette, onValueChange)
         Text("${(value * 100).toInt()}%", color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+        MiniBtn("HOME", palette, true, onHome)
+        MiniBtn("2º", palette, true, onSecondKeyboard)
     }
 }
 
