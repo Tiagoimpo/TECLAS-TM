@@ -1997,14 +1997,7 @@ private fun MasterRingControl(value: Float, accent: Color, onValueChange: (Float
                 }
             }
     ) {
-        Canvas(
-            Modifier.size(48.dp).pointerInput(level) {
-                detectTapGestures { point ->
-                    val ratio = (1f - point.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onValueChange(ratio)
-                }
-            }
-        ) {
+        Canvas(Modifier.size(48.dp)) {
             val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
             val start = 135f
             val sweep = 270f
@@ -2115,7 +2108,7 @@ private fun MixerChannelColumn(
                     else -> "ON"
                 },
                 color = if (isAudible) Color(0xFF19C37D) else palette.textMuted,
-                fontSize = 9.sp,
+                fontSize = 7.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
             )
