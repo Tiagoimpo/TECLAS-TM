@@ -194,6 +194,45 @@ class MainActivity : ComponentActivity() {
     private var midiRunningStatus = 0
     private var midiPendingStatus = 0
     private var midiPendingData1 = -1
+    private val liveChordLock = Any()
+    private val liveHeldNotes = mutableSetOf<Int>()
+    private val liveChordLabelState = mutableStateOf("—")
+    private val noteNames = arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+
+    private fun updateLiveChord(note: Int, down: Boolean) {
+        synchronized(liveChordLock) {
+            if (down) liveHeldNotes.add(note.coerceIn(0, 127)) else liveHeldNotes.remove(note.coerceIn(0, 127))
+            val held = liveHeldNotes.toList().sorted()
+            if (held.size < 3) {
+                liveChordLabelState.value = if (held.isEmpty()) "—" else noteNames[held.first() % 12]
+                if (held.isNotEmpty()) runCatching { nativeSetArrangerChord(held.first(), held.first(), 0) }
+                return
+            }
+            val pcs = held.map { it % 12 }.distinct().toSet()
+            val qualities = listOf(
+                Pair(setOf(0, 4, 7), 0), Pair(setOf(0, 3, 7), 1),
+                Pair(setOf(0, 2, 7), 2), Pair(setOf(0, 5, 7), 3),
+                Pair(setOf(0, 3, 6), 4), Pair(setOf(0, 4, 8), 5),
+                Pair(setOf(0, 4, 7, 10), 6), Pair(setOf(0, 4, 7, 11), 7)
+            )
+            var found: Pair<Int, Int>? = null
+            for (candidate in held) {
+                val rootPc = candidate % 12
+                val intervals = pcs.map { (it - rootPc + 12) % 12 }.toSet()
+                val match = qualities.firstOrNull { it.first == intervals }
+                if (match != null) { found = Pair(candidate, match.second); break }
+            }
+            val bass = held.first()
+            val root = found?.first ?: bass
+            val quality = found?.second ?: 0
+            val suffix = when (quality) {
+                1 -> "m"; 2 -> "sus2"; 3 -> "sus4"; 4 -> "dim"; 5 -> "aug"; 6 -> "7"; 7 -> "maj7"; else -> ""
+            }
+            val inversion = if (bass % 12 != root % 12) "/${noteNames[bass % 12]}" else ""
+            liveChordLabelState.value = noteNames[root % 12] + suffix + inversion
+            runCatching { nativeSetArrangerChord(root, bass, quality) }
+        }
+    }
 
     private fun applyVelocityCurve(rawVel: Int, curve: VelocityCurve): Int {
         val v = (rawVel.coerceIn(1, 127) / 127.0)
@@ -287,6 +326,7 @@ class MainActivity : ComponentActivity() {
                     mapped
                 }
                 runCatching { nativePushMidi(status, note, vel) }
+                updateLiveChord(note, vel > 0)
             }
             0x80 -> {
                 val note = synchronized(midiHeldNotesLock) {
@@ -298,6 +338,7 @@ class MainActivity : ComponentActivity() {
                     mapped
                 }
                 runCatching { nativePushMidi(status, note, 0) }
+                updateLiveChord(note, false)
             }
             0xE0 -> runCatching { nativePushMidi(status, d1, d2) }
             0xB0 -> {
@@ -797,8 +838,10 @@ class MainActivity : ComponentActivity() {
                             val transposed = (note + cfg.transposeSemitones).coerceIn(0, 127)
                             if (down) {
                                 nativeNoteOn(transposed, applyVelocityCurve(100, cfg.velocityCurve))
+                                updateLiveChord(transposed, true)
                             } else {
                                 nativeNoteOff(transposed)
+                                updateLiveChord(transposed, false)
                             }
                         }
                     )
@@ -1156,6 +1199,8 @@ class MainActivity : ComponentActivity() {
     external fun v2Init(sampleRate: Double, polyphony: Int): Boolean
     external fun v2LoadSf2(sf2Path: String): Boolean
     external fun v2Release()
+    external fun nativeConfigureArranger(playing: Boolean, bpm: Int, style: Int, section: Int, density: Int, loopBars: Int, bassLock: Boolean)
+    external fun nativeSetArrangerChord(rootMidi: Int, bassMidi: Int, quality: Int)
 
     companion object {
         init {
