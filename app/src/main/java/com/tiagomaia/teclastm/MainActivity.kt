@@ -671,7 +671,7 @@ class MainActivity : ComponentActivity() {
             }
 
             fun refreshLibrary() {
-                libraryRefreshSignalState.intValue++
+                scope.launch { libraryRefreshSignalState.intValue++ }
             }
 
             LaunchedEffect(libraryRefreshSignalState.intValue) {
